@@ -1,6 +1,7 @@
 const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
-// Cloudflare's official test secret: always passes. Only used by `npm run dev`
+// Cloudflare's official test keys for local development and the Netlify preview.
+export const DEV_TEST_SITE_KEY = '1x00000000000000000000AA';
 export const DEV_TEST_SECRET = '1x0000000000000000000000000000000AA';
 
 // Asks Cloudflare whether the checkout token came from a real person. Any failure counts as "not verified"

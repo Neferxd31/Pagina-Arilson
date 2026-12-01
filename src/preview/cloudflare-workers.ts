@@ -5,7 +5,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import initMigration from '../../migrations/0001_init.sql?raw';
 import categoriesMigration from '../../migrations/0002_categories_and_sections.sql?raw';
 import securityMigration from '../../migrations/0003_security_and_activity.sql?raw';
-import { DEV_TEST_SECRET } from '../lib/turnstile';
+import { DEV_TEST_SECRET, DEV_TEST_SITE_KEY } from '../lib/turnstile';
 import { SAMPLE_PRODUCTS, SAMPLE_TEXT } from './sample-products';
 
 class PreviewStatement {
@@ -109,6 +109,6 @@ export const env = {
   ACCESS_AUD: '',
   ADMIN_EMAILS: '',
   // Cloudflare's public Turnstile test keys: always pass and show "Solo para pruebas"
-  TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+  TURNSTILE_SITE_KEY: DEV_TEST_SITE_KEY,
   TURNSTILE_SECRET_KEY: DEV_TEST_SECRET,
 };

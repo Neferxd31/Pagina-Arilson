@@ -366,14 +366,34 @@ export async function getOrder(db: D1Database, id: number): Promise<Order | null
 export async function setOrderStatus(
   db: D1Database,
   id: number,
+  previousStatus: OrderStatus,
   status: OrderStatus,
   changes: { variantId: number; delta: number }[],
-): Promise<void> {
-  // MAX(...) guards against stock going negative if a variant was edited after the order was placed
-  const stockStatements = changes.map((change) =>
-    db.prepare('UPDATE variants SET stock = MAX(stock + ?, 0) WHERE id = ?').bind(change.delta, change.variantId),
-  );
-  await db.batch([db.prepare('UPDATE orders SET status = ? WHERE id = ?').bind(status, id), ...stockStatements]);
+): Promise<boolean> {
+  const deltasByVariant: Record<number, number> = {};
+  for (const { variantId, delta } of changes) {
+    deltasByVariant[variantId] = (deltasByVariant[variantId] ?? 0) + delta;
+  }
+  const deltas = JSON.stringify(deltasByVariant);
+
+  const updateOrder = db.prepare(
+    `UPDATE orders SET status = ?
+     WHERE id = ? AND status = ? AND NOT EXISTS (
+       SELECT 1 FROM json_each(?) AS delta
+       LEFT JOIN variants AS v ON v.id = CAST(delta.key AS INTEGER)
+       WHERE delta.value < 0 AND (v.id IS NULL OR v.stock + delta.value < 0)
+     ) RETURNING id`,
+  ).bind(status, id, previousStatus, deltas);
+
+  // D1 executes both statements in one transaction. changes() refers to the order update.
+  const updateStock = db.prepare(
+    `UPDATE variants SET stock = stock + delta.value
+     FROM json_each(?) AS delta
+     WHERE variants.id = CAST(delta.key AS INTEGER) AND changes() = 1`,
+  ).bind(deltas);
+
+  const [result] = await db.batch<{ id: number }>([updateOrder, updateStock]);
+  return result.results.length === 1;
 }
 
 export interface ActivityEntry {
