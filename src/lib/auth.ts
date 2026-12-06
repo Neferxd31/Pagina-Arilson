@@ -1,25 +1,19 @@
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+// ADMIN_EMAILS (variable de entorno): correos separados por coma. Vacío = nadie entra al admin,
+// aunque tenga usuario en Supabase. Es el segundo candado además de la contraseña.
+export function parseAdminEmails(value: string): string[] {
+  return value
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.includes('@'));
+}
 
-let cachedKeys: ReturnType<typeof createRemoteJWKSet> | null = null;
-let cachedTeamDomain = '';
+export function isAllowedAdmin(email: string | null | undefined, allowedEmails: string[]): boolean {
+  if (!email) return false;
+  return allowedEmails.includes(email.trim().toLowerCase());
+}
 
-// Cloudflare Access puts a signed JWT in this header after the admin logs in with the email code.
-// Verifying it here keeps /admin closed even if the Access application is removed by mistake.
-export async function isAccessAuthorized(request: Request, teamDomain: string, audience: string): Promise<boolean> {
-  if (!teamDomain || !audience) return false;
-
-  const token = request.headers.get('cf-access-jwt-assertion');
-  if (!token) return false;
-
-  if (!cachedKeys || cachedTeamDomain !== teamDomain) {
-    cachedKeys = createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`));
-    cachedTeamDomain = teamDomain;
-  }
-
-  try {
-    await jwtVerify(token, cachedKeys, { issuer: `https://${teamDomain}`, audience });
-    return true;
-  } catch {
-    return false;
-  }
+// Only same-site relative paths are allowed after login, so the login form can't send users to another site
+export function safeRedirectPath(value: string | null): string {
+  if (!value || !value.startsWith('/admin') || value.startsWith('//')) return '/admin';
+  return value;
 }

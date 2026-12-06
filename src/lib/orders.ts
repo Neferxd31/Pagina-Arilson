@@ -1,4 +1,5 @@
 import { asSource, readInteger, readText } from './fields';
+import { quantityByProduct, unitPriceFor, type PriceTier } from './pricing';
 
 export interface OrderRequestItem {
   variantId: number;
@@ -14,9 +15,11 @@ export interface Customer {
 
 export interface VariantForOrder {
   variantId: number;
+  productId: number;
   title: string;
   colorName: string;
   price: number;
+  priceTiers: PriceTier[];
   stock: number;
   isActive: boolean;
 }
@@ -48,6 +51,9 @@ export function parseOrderRequest(body: unknown): Result<{ items: OrderRequestIt
     address: readText(customerSource, 'address', 'la dirección', { max: 160, required: true }, errors),
     notes: readText(customerSource, 'notes', 'las notas', { max: 300 }, errors),
   };
+  // Ley 1581 de 2012: sin autorización del cliente no se pueden guardar sus datos
+  if (source.acceptsPrivacy !== true) errors.push('Debes autorizar el tratamiento de tus datos personales para hacer el pedido.');
+
   const parsed = parseOrderItems(source.items);
   if (!parsed.ok) errors.push(...parsed.errors);
   if (errors.length > 0 || !parsed.ok) return { ok: false, errors: [...new Set(errors)] };
@@ -76,9 +82,15 @@ export function parseOrderItems(body: unknown): Result<{ items: OrderRequestItem
   return { ok: true, items };
 }
 
-// El precio siempre sale de la base de datos; el carrito del navegador solo aporta cantidades
+// El precio siempre sale de la base de datos; el carrito del navegador solo aporta cantidades.
+// Los precios por cantidad cuentan todas las unidades del mismo producto, sin importar el color
 export function priceOrder(items: OrderRequestItem[], variants: VariantForOrder[]): Result<{ lines: OrderLine[]; total: number }> {
   const byId = new Map(variants.map((variant) => [variant.variantId, variant]));
+  const productQty = quantityByProduct(
+    items.filter((item) => byId.has(item.variantId)),
+    (item) => byId.get(item.variantId)!.productId,
+    (item) => item.qty,
+  );
   const errors: string[] = [];
   const lines: OrderLine[] = [];
 
@@ -93,13 +105,14 @@ export function priceOrder(items: OrderRequestItem[], variants: VariantForOrder[
       errors.push(`${variant.title} (${variant.colorName}): ${available}.`);
       continue;
     }
+    const unitPrice = unitPriceFor(variant.price, variant.priceTiers, productQty.get(variant.productId) ?? item.qty);
     lines.push({
       variantId: variant.variantId,
       title: variant.title,
       color: variant.colorName,
       qty: item.qty,
-      unitPrice: variant.price,
-      subtotal: variant.price * item.qty,
+      unitPrice,
+      subtotal: unitPrice * item.qty,
     });
   }
 

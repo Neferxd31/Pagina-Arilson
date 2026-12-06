@@ -7,22 +7,20 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "vitest run",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "deploy": "astro build && wrangler deploy"
+    "test": "vitest run --dir tests",
+    "check:env": "node --env-file-if-exists=.env scripts/check-env.mjs",
+    "db:backup": "node --env-file-if-exists=.env scripts/backup-db.mjs",
+    "admin:create": "node --env-file-if-exists=.env scripts/create-admin.mjs"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.3.4",
-    "astro": "^7.3.8",
-    "jose": "^6.2.12"
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "astro": "^7.3.8"
   },
   "devDependencies": {
-    "@astrojs/netlify": "^8.2.10",
-    "@cloudflare/workers-types": "^5.20261010.1",
+    "@astrojs/netlify": "^8.2.14",
     "@types/node": "^22.20.5",
     "typescript": "5.9",
-    "vitest": "^5.0.3",
-    "wrangler": "^4.149.0"
+    "vitest": "^5.0.3"
   }
 }

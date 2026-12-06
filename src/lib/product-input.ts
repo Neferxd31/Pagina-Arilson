@@ -1,4 +1,5 @@
 import { asSource, readInteger, readText } from './fields';
+import type { PriceTier } from './pricing';
 
 export interface VariantInput {
   id: number | null;
@@ -13,6 +14,8 @@ export interface ProductInput {
   category: string;
   price: number;
   compareAtPrice: number | null;
+  suggestedPrice: number | null;
+  priceTiers: PriceTier[];
   shortDescription: string;
   howToUse: string;
   specs: string;
@@ -29,6 +32,7 @@ export interface ProductInput {
 const MAX_PRICE = 100_000_000;
 const MAX_IMAGES = 10;
 const MAX_VARIANTS = 20;
+const MAX_PRICE_TIERS = 10;
 const IMAGE_KEY_PATTERN = /^p\/[a-f0-9-]{36}\.jpg$/;
 const HEX_PATTERN = /^#[0-9a-f]{6}$/i;
 
@@ -50,6 +54,13 @@ export function validateProductInput(
     compareAtPrice = readInteger(source, 'compareAtPrice', 'el precio anterior', { min: 1, max: MAX_PRICE }, errors);
     if (compareAtPrice <= price) errors.push('El precio anterior debe ser mayor que el precio actual.');
   }
+
+  let suggestedPrice: number | null = null;
+  if (source.suggestedPrice !== null && source.suggestedPrice !== undefined && source.suggestedPrice !== '') {
+    suggestedPrice = readInteger(source, 'suggestedPrice', 'el precio sugerido', { min: 1, max: MAX_PRICE }, errors);
+  }
+
+  const priceTiers = readPriceTiers(source.priceTiers, price, errors);
 
   const shortDescription = readText(source, 'shortDescription', 'la descripción corta', { max: 300 }, errors);
   const howToUse = readText(source, 'howToUse', 'el texto de para qué sirve', { max: 3000 }, errors);
@@ -103,6 +114,8 @@ export function validateProductInput(
       category,
       price,
       compareAtPrice,
+      suggestedPrice,
+      priceTiers,
       shortDescription,
       howToUse,
       specs,
@@ -116,4 +129,23 @@ export function validateProductInput(
       variants,
     },
   };
+}
+
+// Precios por cantidad: cada escalón dice desde cuántas unidades aplica un precio por unidad menor o igual al normal
+function readPriceTiers(value: unknown, price: number, errors: string[]): PriceTier[] {
+  const rawTiers = Array.isArray(value) ? value : [];
+  if (rawTiers.length > MAX_PRICE_TIERS) errors.push(`Máximo ${MAX_PRICE_TIERS} precios por cantidad.`);
+
+  const tiers = rawTiers.slice(0, MAX_PRICE_TIERS).map((rawTier, index) => {
+    const tierSource = asSource(rawTier);
+    return {
+      quantity: readInteger(tierSource, 'quantity', `la cantidad del precio por cantidad ${index + 1}`, { min: 1, max: 999 }, errors),
+      unitPrice: readInteger(tierSource, 'unitPrice', `el precio por cantidad ${index + 1}`, { min: 1, max: MAX_PRICE }, errors),
+    };
+  });
+
+  tiers.sort((a, b) => a.quantity - b.quantity);
+  if (new Set(tiers.map((tier) => tier.quantity)).size !== tiers.length) errors.push('Hay cantidades repetidas en los precios por cantidad.');
+  if (tiers.some((tier) => tier.unitPrice > price)) errors.push('Un precio por cantidad no puede ser mayor que el precio normal.');
+  return tiers;
 }

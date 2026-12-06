@@ -1,28 +1,38 @@
 ---
-import { env } from 'cloudflare:workers';
+import { getDb } from '../../lib/server/supabase';
 import Layout from '../../layouts/Layout.astro';
-import { CATALOG_ONLY } from '../../lib/catalog';
 import { getProductBySlug, listCategories } from '../../lib/db';
-import { formatPrice, imageUrl } from '../../lib/format';
+import { formatPrice, jsonForScript } from '../../lib/format';
+import { imageUrl } from '../../lib/images';
+import { productJsonLd } from '../../lib/seo';
 import { videoEmbedUrl } from '../../lib/video';
 
-const product = await getProductBySlug(env.DB, Astro.params.slug ?? '');
+const product = await getProductBySlug(getDb(), Astro.params.slug ?? '');
 if (!product) return Astro.rewrite('/404');
 
-const categories = await listCategories(env.DB);
+const categories = await listCategories(getDb());
 const categoryName = categories.find((category) => category.slug === product.category)?.name ?? 'Productos';
 const images = product.images.length > 0 ? product.images : [''];
 const embedUrl = product.videoUrl ? videoEmbedUrl(product.videoUrl) : null;
 const showColorPicker = product.variants.length > 1;
 const firstInStock = product.variants.find((variant) => variant.stock > 0) ?? product.variants[0];
-const priceLabel = product.price > 0 ? formatPrice(product.price) : 'Consultar precio';
+const priceLabel = formatPrice(product.price);
 const shareDescription = `${priceLabel} · ${product.shortDescription || categoryName}`;
-const { suggestedPrice, priceTiers = [] } = product.catalogDetails ?? {};
+const { suggestedPrice, priceTiers } = product;
+// La tabla siempre empieza en 1 unidad con el precio normal, aunque el admin solo haya escrito los escalones mayores
+const quantityPrices = priceTiers.some((tier) => tier.quantity === 1)
+  ? priceTiers
+  : [{ quantity: 1, unitPrice: product.price }, ...priceTiers];
+const structuredData = productJsonLd(product, {
+  origin: Astro.url.origin,
+  imageUrls: product.images.map((key) => imageUrl(key)),
+});
 
 const clientData = {
   slug: product.slug,
   title: product.title,
   price: product.price,
+  priceTiers: product.priceTiers,
   image: product.images[0] ?? '',
   variants: product.variants,
   selectedId: firstInStock?.id,
@@ -84,13 +94,13 @@ const clientData = {
 
         {suggestedPrice && <p class="text">Precio sugerido {formatPrice(suggestedPrice)}</p>}
         {
-          priceTiers.length > 1 && (
+          priceTiers.some((tier) => tier.quantity > 1) && (
             <section aria-labelledby="quantity-prices">
               <h2 id="quantity-prices">Precios por cantidad</h2>
               <table class="quantity-prices">
                 <thead><tr><th scope="col">Cantidad</th><th scope="col">Precio por unidad</th></tr></thead>
                 <tbody>
-                  {priceTiers.map(({ quantity, unitPrice }) => (
+                  {quantityPrices.map(({ quantity, unitPrice }) => (
                     <tr><td>{quantity}</td><td>{formatPrice(unitPrice)}</td></tr>
                   ))}
                 </tbody>
@@ -99,7 +109,7 @@ const clientData = {
           )
         }
 
-        <p class="stock" id="stock-label">{CATALOG_ONLY ? 'Disponibilidad por confirmar en WhatsApp' : ''}</p>
+        <p class="stock" id="stock-label"></p>
 
         <div class="buy">
           <div class="qty">
@@ -158,20 +168,22 @@ const clientData = {
     </div>
   </article>
 
-  <script type="application/json" id="product-data" set:html={JSON.stringify(clientData).replace(/</g, '\\u003c')} />
+  <script type="application/json" id="product-data" set:html={jsonForScript(clientData)} />
+  <script type="application/ld+json" set:html={structuredData} />
 </Layout>
 
 <script>
   import { addToCart } from '../../lib/cart';
-  import { CATALOG_ONLY } from '../../lib/catalog';
   import type { Variant } from '../../lib/db';
-  import { imageUrl } from '../../lib/format';
+  import type { PriceTier } from '../../lib/pricing';
+  import { imageUrl } from '../../lib/images';
   import { loadCart, saveCart } from '../../scripts/cart-store';
 
   interface ProductData {
     slug: string;
     title: string;
     price: number;
+    priceTiers: PriceTier[];
     image: string;
     variants: Variant[];
     selectedId: number;
@@ -197,12 +209,10 @@ const clientData = {
     qtyOutput.textContent = String(qty);
     addButton.disabled = available < 1;
 
-    if (!CATALOG_ONLY) {
-      if (selected.stock === 0) stockLabel.textContent = 'Agotado en este color';
-      else if (available < 1) stockLabel.textContent = 'Ya tienes en el carrito todas las unidades disponibles';
-      else if (selected.stock <= 5) stockLabel.textContent = `¡Últimas ${selected.stock} unidades!`;
-      else stockLabel.textContent = 'Disponible';
-    }
+    if (selected.stock === 0) stockLabel.textContent = 'Agotado en este color';
+    else if (available < 1) stockLabel.textContent = 'Ya tienes en el carrito todas las unidades disponibles';
+    else if (selected.stock <= 5) stockLabel.textContent = `¡Últimas ${selected.stock} unidades!`;
+    else stockLabel.textContent = 'Disponible';
 
     const colorName = document.getElementById('color-name');
     if (colorName) colorName.textContent = selected.colorName;
@@ -243,11 +253,12 @@ const clientData = {
       title: data.title,
       color: selected.colorName,
       price: data.price,
+      priceTiers: data.priceTiers,
       image: selected.imageKey || data.image,
       maxStock: selected.stock,
     };
     saveCart(addToCart(loadCart(), item, qty));
-    feedback.innerHTML = `Agregado al carrito. <a href="/carrito">${CATALOG_ONLY ? 'Ver carrito' : 'Ir a pagar'}</a>`;
+    feedback.innerHTML = `Agregado al carrito. <a href="/carrito">Ir a pagar</a>`;
     qty = 1;
     render();
   });

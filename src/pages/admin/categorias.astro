@@ -1,9 +1,9 @@
 ---
-import { env } from 'cloudflare:workers';
+import { getDb } from '../../lib/server/supabase';
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listCategories } from '../../lib/db';
 
-const categories = await listCategories(env.DB);
+const categories = await listCategories(getDb());
 const nextPosition = categories.reduce((max, category) => Math.max(max, category.position), 0) + 1;
 ---
 

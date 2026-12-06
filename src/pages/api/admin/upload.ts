@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
+import { uploadProductImage } from '../../../lib/server/storage';
 
 const MAX_BYTES = 3 * 1024 * 1024;
 
@@ -16,7 +16,6 @@ export const POST: APIRoute = async ({ request }) => {
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (!isJpeg) return Response.json({ error: 'El archivo no es una imagen JPEG.' }, { status: 415 });
 
-  const key = `p/${crypto.randomUUID()}.jpg`;
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+  const key = await uploadProductImage(bytes);
   return Response.json({ key }, { status: 201 });
 };

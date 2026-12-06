@@ -7,6 +7,7 @@ interface Props {
 
 const { title } = Astro.props;
 const path = Astro.url.pathname;
+const adminEmail = Astro.locals.adminEmail;
 ---
 
 <!doctype html>
@@ -26,11 +27,18 @@ const path = Astro.url.pathname;
       <div class="container admin-nav">
         <a href="/admin" class="admin-brand"><img src="/logo.png" alt="" width="32" height="26" /> Admin</a>
         <nav>
-          <a href="/admin" class:list={{ active: path === '/admin' || path.startsWith('/admin/productos') }}>Productos</a>
+          <a href="/admin" class:list={{ active: path === '/admin' || path.startsWith('/admin/actividad') }}>Resumen</a>
+          <a href="/admin/productos" class:list={{ active: path.startsWith('/admin/productos') }}>Productos</a>
           <a href="/admin/categorias" class:list={{ active: path.startsWith('/admin/categorias') }}>Categorías</a>
           <a href="/admin/pedidos" class:list={{ active: path.startsWith('/admin/pedidos') }}>Pedidos</a>
           <a href="/" target="_blank">Ver tienda ↗</a>
         </nav>
+        <div class="session">
+          <span title="Sesión iniciada">{adminEmail}</span>
+          <form method="post" action="/api/auth/logout">
+            <button type="submit">Cerrar sesión</button>
+          </form>
+        </div>
       </div>
     </header>
     <main class="container admin-main">
@@ -81,6 +89,29 @@ const path = Astro.url.pathname;
 
   nav a.active,
   nav a:hover {
+    background: var(--navy-soft);
+  }
+
+  .session {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+    color: var(--mint-strong);
+  }
+
+  .session button {
+    padding: 4px 10px;
+    border: 1px solid var(--navy-soft);
+    border-radius: 999px;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    color: #fff;
+    text-decoration: none;
+  }
+
+  .session button:hover {
     background: var(--navy-soft);
   }
 

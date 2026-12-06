@@ -30,7 +30,14 @@ export function uniqueSlug(base: string, takenSlugs: string[]): string {
   return `${base}-${suffix}`;
 }
 
-export function imageUrl(key: string): string {
-  if (/^catalogo\/[a-z0-9-]+\.jpg$/.test(key)) return `/${key}`;
-  return key ? `/img/${key}` : '/logo.png';
+const dateTimeFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
+
+// Supabase entrega las fechas con zona horaria ("2026-11-09T17:30:00+00:00"); se muestran en hora de Colombia
+export function formatDateTime(isoDate: string): string {
+  return dateTimeFormatter.format(new Date(isoDate)).replace(/\s/g, ' ');
+}
+
+// JSON placed inside a <script> tag: "<" is escaped so no text (like a product title) can close the tag early
+export function jsonForScript(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
 }

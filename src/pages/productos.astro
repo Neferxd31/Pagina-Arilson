@@ -1,21 +1,17 @@
 ---
-import { env } from 'cloudflare:workers';
+import { getDb } from '../lib/server/supabase';
 import ProductCard from '../components/ProductCard.astro';
 import Layout from '../layouts/Layout.astro';
-import { CATALOG_ONLY, catalogUrl, PAGE_SIZE, parseCatalogFilters, SORT_OPTIONS } from '../lib/catalog';
+import { catalogUrl, PAGE_SIZE, parseCatalogFilters, SORT_OPTIONS } from '../lib/catalog';
 import { listCategories, searchProducts } from '../lib/db';
 import { formatPrice } from '../lib/format';
 
-const categories = await listCategories(env.DB);
+const categories = await listCategories(getDb());
 const filters = parseCatalogFilters(
   Astro.url.searchParams,
   categories.map((category) => category.slug),
 );
-if (CATALOG_ONLY) {
-  filters.inStock = false;
-  filters.onSale = false;
-}
-const { products, total } = await searchProducts(env.DB, filters);
+const { products, total } = await searchProducts(getDb(), filters);
 
 const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 const currentCategory = categories.find((category) => category.slug === filters.category);
@@ -28,6 +24,7 @@ const activeFilters = [
   filters.maxPrice !== null && { label: `Hasta ${formatPrice(filters.maxPrice)}`, href: catalogUrl(filters, { maxPrice: null }) },
   filters.inStock && { label: 'Disponibles', href: catalogUrl(filters, { inStock: false }) },
   filters.onSale && { label: 'En oferta', href: catalogUrl(filters, { onSale: false }) },
+  filters.isNew && { label: 'Nuevos', href: catalogUrl(filters, { isNew: false }) },
 ].filter((item): item is { label: string; href: string } => Boolean(item));
 
 const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1).filter(
@@ -35,12 +32,15 @@ const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1).
 );
 ---
 
-<Layout title={currentCategory ? currentCategory.name : 'Productos'}>
+<Layout
+  title={currentCategory ? currentCategory.name : 'Productos'}
+  canonicalPath={currentCategory ? `/productos?categoria=${currentCategory.slug}` : '/productos'}
+>
   <section class="page-hero">
     <div class="container">
       <p class="eyebrow">Catálogo</p>
       <h1>{currentCategory ? currentCategory.name : 'Todos los productos'}</h1>
-      <p class="section-lead">Tecnología útil, elegida con criterio. Filtra por {CATALOG_ONLY ? 'categoría y precio' : 'categoría, precio o disponibilidad'}.</p>
+      <p class="section-lead">Tecnología útil, elegida con criterio. Filtra por categoría, precio o disponibilidad.</p>
     </div>
   </section>
 
@@ -87,7 +87,7 @@ const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1).
           </div>
         </fieldset>
 
-        {!CATALOG_ONLY && <fieldset>
+        <fieldset>
           <legend>Mostrar</legend>
           <label class="option">
             <input type="checkbox" name="disponibles" value="1" checked={filters.inStock} />
@@ -97,7 +97,11 @@ const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1).
             <input type="checkbox" name="oferta" value="1" checked={filters.onSale} />
             Solo en oferta
           </label>
-        </fieldset>}
+          <label class="option">
+            <input type="checkbox" name="nuevos" value="1" checked={filters.isNew} />
+            Solo nuevos
+          </label>
+        </fieldset>
 
         <div class="filter-actions">
           <button type="submit" class="btn btn-small">Aplicar filtros</button>

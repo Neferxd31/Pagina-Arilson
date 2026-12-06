@@ -1,18 +1,18 @@
 ---
-import { env } from 'cloudflare:workers';
+import { getDb } from '../lib/server/supabase';
 import ProductSection from '../components/ProductSection.astro';
 import Layout from '../layouts/Layout.astro';
 import { listCategories, listHomeSection, listLatestProducts } from '../lib/db';
 
 const [featured, newProducts, saleProducts, categories] = await Promise.all([
-  listHomeSection(env.DB, 'featured', 8),
-  listHomeSection(env.DB, 'new', 4),
-  listHomeSection(env.DB, 'sale', 4),
-  listCategories(env.DB),
+  listHomeSection(getDb(), 'featured', 8),
+  listHomeSection(getDb(), 'new', 4),
+  listHomeSection(getDb(), 'sale', 4),
+  listCategories(getDb()),
 ]);
 
 // Si aún no hay destacados, el inicio muestra lo más reciente para no quedar vacío
-const showcase = featured.length > 0 ? featured : await listLatestProducts(env.DB, 8);
+const showcase = featured.length > 0 ? featured : await listLatestProducts(getDb(), 8);
 // En el inicio solo caben unas pocas; el admin decide cuáles con el campo "Orden"
 const HOME_CATEGORY_LIMIT = 6;
 const visibleCategories = categories.filter((category) => category.productCount > 0);
@@ -91,7 +91,7 @@ const promises = [
     )
   }
 
-  <ProductSection eyebrow="Nuevos" title="Acaba de llegar" linkHref="/productos?orden=nuevos" products={newProducts} />
+  <ProductSection eyebrow="Nuevos" title="Acaba de llegar" linkHref="/productos?nuevos=1" products={newProducts} />
   <ProductSection eyebrow="Ofertas" title="Precios especiales" linkHref="/productos?oferta=1" products={saleProducts} />
 
   <section class="container section">

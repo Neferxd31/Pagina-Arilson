@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { slugify, uniqueSlug } from '../src/lib/format';
+import { formatDateTime, slugify, uniqueSlug } from '../src/lib/format';
 import { validateProductInput } from '../src/lib/product-input';
 import { videoEmbedUrl } from '../src/lib/video';
 
@@ -103,5 +103,45 @@ describe('videoEmbedUrl', () => {
 
   it('returns null for links it cannot embed', () => {
     expect(videoEmbedUrl('https://vt.tiktok.com/ZSabc/')).toBeNull();
+  });
+});
+
+describe('formatDateTime', () => {
+  it('shows UTC database dates in Colombia time', () => {
+    expect(formatDateTime('2026-11-09T17:30:00+00:00')).toContain('12:30');
+  });
+});
+
+describe('price tiers', () => {
+  it('accepts tiers, sorting them by quantity', () => {
+    const result = validateProductInput(
+      { ...validProduct, priceTiers: [{ quantity: 6, unitPrice: 80000 }, { quantity: 3, unitPrice: 85000 }], suggestedPrice: 120000 },
+      categorySlugs,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.priceTiers).toEqual([
+      { quantity: 3, unitPrice: 85000 },
+      { quantity: 6, unitPrice: 80000 },
+    ]);
+    expect(result.value.suggestedPrice).toBe(120000);
+  });
+
+  it('rejects tiers above the normal price, repeated quantities and bad numbers', () => {
+    const result = validateProductInput(
+      {
+        ...validProduct,
+        priceTiers: [
+          { quantity: 3, unitPrice: 95000 },
+          { quantity: 3, unitPrice: 80000 },
+          { quantity: 0, unitPrice: 1 },
+        ],
+      },
+      categorySlugs,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toContain('Un precio por cantidad no puede ser mayor que el precio normal.');
+    expect(result.errors).toContain('Hay cantidades repetidas en los precios por cantidad.');
   });
 });

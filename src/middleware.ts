@@ -1,25 +1,45 @@
 import { defineMiddleware } from 'astro:middleware';
-import { env } from 'cloudflare:workers';
-import { isAccessAuthorized } from './lib/auth';
-import { CATALOG_ONLY } from './lib/catalog';
-import { applySecurityHeaders } from './lib/security';
+import { SUPABASE_URL } from 'astro:env/client';
+import { getSecret } from 'astro:env/server';
+import { isAllowedAdmin, parseAdminEmails } from './lib/auth';
+import { applySecurityHeaders, isSameOriginRequest } from './lib/security';
+import { getAuthClient } from './lib/server/supabase';
+
+const LOGIN_PATH = '/admin/login';
 
 function isAdminPath(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/api/admin/');
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  const isAdmin = isAdminPath(context.url.pathname);
+  const { pathname } = context.url;
+  const isAdmin = isAdminPath(pathname) || pathname.startsWith('/api/auth/');
 
-  // Local development has no Cloudflare Access in front of it
-  if (isAdmin && CATALOG_ONLY) return new Response('No autorizado', { status: 403 });
-  if (isAdmin && !import.meta.env.DEV) {
-    const authorized = await isAccessAuthorized(context.request, env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD);
-    if (!authorized) return new Response('No autorizado', { status: 403 });
+  if (isAdmin) {
+    const { method, headers } = context.request;
+    if (!isSameOriginRequest(method, headers.get('origin'), context.url.origin)) {
+      return new Response('Solicitud no permitida', { status: 403 });
+    }
+  }
+
+  if (isAdminPath(pathname) && pathname !== LOGIN_PATH) {
+    // getUser() asks Supabase to validate the session token, so a forged or expired cookie never gets in
+    const { data } = await getAuthClient(context.request, context.cookies).auth.getUser();
+    const email = data.user?.email;
+
+    if (!isAllowedAdmin(email, parseAdminEmails(getSecret('ADMIN_EMAILS') ?? ''))) {
+      if (pathname.startsWith('/api/')) return new Response('No autorizado', { status: 401 });
+      return context.redirect(`${LOGIN_PATH}?next=${encodeURIComponent(pathname + context.url.search)}`);
+    }
+    context.locals.adminEmail = email!;
   }
 
   const response = await next();
-  applySecurityHeaders(response.headers, { isDev: import.meta.env.DEV, isHttps: context.url.protocol === 'https:' });
+  applySecurityHeaders(response.headers, {
+    isDev: import.meta.env.DEV,
+    isHttps: context.url.protocol === 'https:',
+    imageOrigin: new URL(SUPABASE_URL).origin,
+  });
   if (isAdmin) response.headers.set('Cache-Control', 'no-store');
   return response;
 });

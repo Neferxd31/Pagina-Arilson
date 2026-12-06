@@ -1,0 +1,106 @@
+---
+import '../../styles/global.css';
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Ingresar · Admin EsencialesCol</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <main class="login">
+      <form id="login-form" class="card" method="post" novalidate>
+        <img src="/logo.png" alt="" width="64" height="53" />
+        <h1>Admin EsencialesCol</h1>
+        <label class="field">
+          Correo
+          <input name="email" type="email" autocomplete="username" required maxlength="200" />
+        </label>
+        <label class="field">
+          Contraseña
+          <input name="password" type="password" autocomplete="current-password" required maxlength="200" />
+        </label>
+        <div id="login-error" class="alert" role="alert" hidden></div>
+        <button type="submit" class="btn" id="login-button">Ingresar</button>
+        <a href="/" class="hint">← Volver a la tienda</a>
+      </form>
+    </main>
+  </body>
+</html>
+
+<script>
+  const form = document.getElementById('login-form') as HTMLFormElement;
+  const errorBox = document.getElementById('login-error')!;
+  const button = document.getElementById('login-button') as HTMLButtonElement;
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+
+    errorBox.hidden = true;
+    button.disabled = true;
+    const data = new FormData(form);
+
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: data.get('email'),
+        password: data.get('password'),
+        next: new URLSearchParams(location.search).get('next'),
+      }),
+    }).catch(() => null);
+
+    const result = (await response?.json().catch(() => null)) as { redirect?: string; error?: string } | null;
+    if (response?.ok && result?.redirect) {
+      location.href = result.redirect;
+      return;
+    }
+
+    errorBox.textContent = result?.error ?? 'No se pudo conectar. Revisa tu internet e intenta de nuevo.';
+    errorBox.hidden = false;
+    button.disabled = false;
+  });
+</script>
+
+<style>
+  .login {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    padding: 16px;
+    background: linear-gradient(135deg, var(--mint) 0%, var(--bg) 70%);
+  }
+
+  .card {
+    display: grid;
+    gap: 14px;
+    width: min(100%, 380px);
+    padding: 28px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .card img {
+    justify-self: center;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.3rem;
+    text-align: center;
+  }
+
+  .hint {
+    justify-self: center;
+    text-decoration: none;
+  }
+</style>

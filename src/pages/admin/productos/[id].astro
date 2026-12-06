@@ -1,17 +1,19 @@
 ---
-import { env } from 'cloudflare:workers';
+import { getDb } from '../../../lib/server/supabase';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { getProductById, listCategories, type Product } from '../../../lib/db';
+import { jsonForScript } from '../../../lib/format';
+import { formatPriceTiersText } from '../../../lib/pricing';
 
 const isNew = Astro.params.id === 'nuevo';
 let product: Product | null = null;
 
 if (!isNew) {
-  product = await getProductById(env.DB, Number(Astro.params.id));
-  if (!product) return Astro.redirect('/admin');
+  product = await getProductById(getDb(), Number(Astro.params.id));
+  if (!product) return Astro.redirect('/admin/productos');
 }
 
-const categories = await listCategories(env.DB);
+const categories = await listCategories(getDb());
 
 const initialData = {
   id: product?.id ?? null,
@@ -22,7 +24,7 @@ const initialData = {
 ---
 
 <AdminLayout title={isNew ? 'Nuevo producto' : product!.title}>
-  <a href="/admin" class="back">← Productos</a>
+  <a href="/admin/productos" class="back">← Productos</a>
   <h1>{isNew ? 'Nuevo producto' : 'Editar producto'}</h1>
   {product && product.isActive && <p class="hint">Link para compartir: <a href={`/p/${product.slug}`} target="_blank">/p/{product.slug}</a></p>}
 
@@ -48,6 +50,16 @@ const initialData = {
         <label class="field">
           Precio anterior <span class="hint">(opcional, para mostrar oferta)</span>
           <input name="compareAtPrice" type="number" inputmode="numeric" min="1" step="1" value={product?.compareAtPrice ?? ''} />
+        </label>
+      </div>
+      <div class="two">
+        <label class="field">
+          Precio sugerido de reventa <span class="hint">(opcional, para comerciantes)</span>
+          <input name="suggestedPrice" type="number" inputmode="numeric" min="1" step="1" value={product?.suggestedPrice ?? ''} />
+        </label>
+        <label class="field">
+          Precios por cantidad <span class="hint">(opcional, una línea por escalón: "cantidad = precio por unidad")</span>
+          <textarea name="priceTiers" rows="3" placeholder="Ej: 3 = 74500">{formatPriceTiersText(product?.priceTiers ?? [])}</textarea>
         </label>
       </div>
       <label class="field">
@@ -118,11 +130,12 @@ const initialData = {
     </div>
   </form>
 
-  <script type="application/json" id="initial-data" set:html={JSON.stringify(initialData)} />
+  <script type="application/json" id="initial-data" set:html={jsonForScript(initialData)} />
 </AdminLayout>
 
 <script>
-  import { imageUrl } from '../../../lib/format';
+  import { imageUrl } from '../../../lib/images';
+  import { parsePriceTiersText } from '../../../lib/pricing';
 
   interface VariantRow {
     id: number | null;
@@ -292,11 +305,20 @@ const initialData = {
     saveButton.disabled = true;
 
     const formData = new FormData(form);
+    const { tiers: priceTiers, invalidLines } = parsePriceTiersText(String(formData.get('priceTiers') ?? ''));
+    if (invalidLines.length > 0) {
+      showErrors([`No entendí estas líneas de precios por cantidad: ${invalidLines.join(' · ')}. Usa el formato "3 = 74500".`]);
+      saveButton.disabled = false;
+      return;
+    }
+
     const payload = {
       title: formData.get('title'),
       category: formData.get('category'),
       price: Number(formData.get('price')),
       compareAtPrice: formData.get('compareAtPrice') ? Number(formData.get('compareAtPrice')) : null,
+      suggestedPrice: formData.get('suggestedPrice') ? Number(formData.get('suggestedPrice')) : null,
+      priceTiers,
       shortDescription: formData.get('shortDescription'),
       howToUse: formData.get('howToUse'),
       specs: formData.get('specs'),
@@ -323,7 +345,7 @@ const initialData = {
         saveButton.disabled = false;
         return;
       }
-      location.href = '/admin';
+      location.href = '/admin/productos';
     } catch {
       showErrors(['Revisa tu conexión a internet e intenta de nuevo.']);
       saveButton.disabled = false;
@@ -333,7 +355,7 @@ const initialData = {
   document.getElementById('delete-product')?.addEventListener('click', async () => {
     if (!confirm('¿Eliminar este producto? Esta acción no se puede deshacer. Si solo quieres ocultarlo, desmarca "Visible en la tienda".')) return;
     const response = await fetch(`/api/admin/products/${initial.id}`, { method: 'DELETE' });
-    if (response.ok) location.href = '/admin';
+    if (response.ok) location.href = '/admin/productos';
     else showErrors(['No se pudo eliminar el producto.']);
   });
 

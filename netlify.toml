@@ -1,12 +1,12 @@
-# Catálogo público de EsencialesCol y cotizaciones por WhatsApp.
+# Tienda EsencialesCol en Netlify con Supabase (base de datos, fotos y login del admin). Ver DEPLOY.md.
 [build]
-  command = "npm run build"
+  # check:env detiene la publicación si falta una variable (por ejemplo la clave secreta o ADMIN_EMAILS)
+  command = "npm run check:env && npm run build"
   publish = "dist"
 
 [build.environment]
-  PREVIEW = "netlify"
-  # node:sqlite se usa para buscar y filtrar el catálogo en memoria.
   NODE_VERSION = "22"
-  AWS_LAMBDA_JS_RUNTIME = "nodejs22.x"
-  VITE_SUPABASE_URL = "https://sokwevjflocvpvumkvwo.supabase.co"
-  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ei9UPRBOt-Q_xEwZpTKitA_mgoJeLJW"
+  # Valores públicos: la clave publicable solo puede leer lo que permiten las reglas de la base de datos.
+  # SUPABASE_SECRET_KEY y ADMIN_EMAILS NO van aquí: se configuran en Netlify → Environment variables.
+  SUPABASE_URL = "https://sokwevjflocvpvumkvwo.supabase.co"
+  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ei9UPRBOt-Q_xEwZpTKitA_mgoJeLJW"
