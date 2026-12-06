@@ -10,3 +10,6 @@
   # SUPABASE_SECRET_KEY y ADMIN_EMAILS NO van aquí: se configuran en Netlify → Environment variables.
   SUPABASE_URL = "https://sokwevjflocvpvumkvwo.supabase.co"
   SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ei9UPRBOt-Q_xEwZpTKitA_mgoJeLJW"
+  # Estas dos son públicas a propósito (la URL va en el navegador para mostrar las fotos), así que el escáner de
+  # secretos de Netlify no debe revisarlas. SUPABASE_SECRET_KEY sí se sigue revisando.
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY"
