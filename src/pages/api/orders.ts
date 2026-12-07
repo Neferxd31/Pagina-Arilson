@@ -1,9 +1,10 @@
 import type { APIContext, APIRoute } from 'astro';
 import { getSecret } from 'astro:env/server';
-import { STORE } from '../../config';
+import { formatWhatsapp } from '../../lib/content';
 import { countRecentOrderAttempts, createOrder, getVariantsForOrder, recordOrderAttempt } from '../../lib/db';
 import { orderCode, parseOrderRequest, priceOrder } from '../../lib/orders';
 import { hashClientIp, isOverOrderLimit } from '../../lib/rate-limit';
+import { loadSiteContent } from '../../lib/server/site-content';
 import { getDb } from '../../lib/server/supabase';
 import { buildOrderMessage, whatsappUrl } from '../../lib/whatsapp';
 
@@ -28,9 +29,11 @@ export const POST: APIRoute = async (context) => {
   if (!parsed.ok) return Response.json({ errors: parsed.errors }, { status: 400 });
 
   const db = getDb();
+  // El admin puede cambiar el WhatsApp desde Contenido; los pedidos siempre van al número vigente
+  const { store } = await loadSiteContent(context.locals);
   const ipHash = await hashClientIp(clientIp(context), getSecret('SUPABASE_SECRET_KEY') ?? '');
   if (isOverOrderLimit(await countRecentOrderAttempts(db, ipHash))) {
-    const errors = [`Ya registraste varios pedidos en la última hora. Escríbenos directamente al WhatsApp ${STORE.whatsappDisplay}.`];
+    const errors = [`Ya registraste varios pedidos en la última hora. Escríbenos directamente al WhatsApp ${formatWhatsapp(store.whatsappNumber)}.`];
     return Response.json({ errors }, { status: 429 });
   }
 
@@ -53,5 +56,5 @@ export const POST: APIRoute = async (context) => {
   await recordOrderAttempt(db, ipHash);
 
   const message = buildOrderMessage(orderCode(orderId), priced.lines, priced.total, customer);
-  return Response.json({ whatsappUrl: whatsappUrl(STORE.whatsappNumber, message) });
+  return Response.json({ whatsappUrl: whatsappUrl(store.whatsappNumber, message) });
 };

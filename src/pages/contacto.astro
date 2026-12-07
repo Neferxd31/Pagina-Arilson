@@ -1,6 +1,9 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import { STORE } from '../config';
+import { formatWhatsapp } from '../lib/content';
+import { loadSiteContent } from '../lib/server/site-content';
+
+const { store } = await loadSiteContent(Astro.locals);
 ---
 
 <Layout title="Contacto" description="Escríbenos por WhatsApp, Instagram o TikTok. Atención personalizada desde Cúcuta.">
@@ -15,36 +18,52 @@ import { STORE } from '../config';
   <section class="container section contact">
     <ul class="channels">
       <li>
-        <a href={`https://wa.me/${STORE.whatsappNumber}`} target="_blank" rel="noopener" class="channel">
+        <a href={`https://wa.me/${store.whatsappNumber}`} target="_blank" rel="noopener" class="channel">
           <span class="channel-label">WhatsApp</span>
-          <strong>{STORE.whatsappDisplay}</strong>
+          <strong>{formatWhatsapp(store.whatsappNumber)}</strong>
         </a>
       </li>
-      <li>
-        <a href={STORE.instagramUrl} target="_blank" rel="noopener" class="channel">
-          <span class="channel-label">Instagram</span>
-          <strong>@esencialescolom</strong>
-        </a>
-      </li>
-      <li>
-        <a href={STORE.tiktokUrl} target="_blank" rel="noopener" class="channel">
-          <span class="channel-label">TikTok</span>
-          <strong>@esencialescolomarilson</strong>
-        </a>
-      </li>
-      <li class="channel">
-        <span class="channel-label">Ubicación</span>
-        <strong>Cúcuta, Norte de Santander</strong>
-        <span class="hint">Envíos a toda Colombia</span>
-      </li>
-      <li class="channel">
-        <span class="channel-label">Horario</span>
-        <strong>Lorem ipsum dolor sit</strong>
-        <span class="hint">Lorem ipsum dolor sit amet</span>
-      </li>
+      {
+        store.instagramUrl && (
+          <li>
+            <a href={store.instagramUrl} target="_blank" rel="noopener" class="channel">
+              <span class="channel-label">Instagram</span>
+              <strong>{store.instagramHandle || 'Instagram'}</strong>
+            </a>
+          </li>
+        )
+      }
+      {
+        store.tiktokUrl && (
+          <li>
+            <a href={store.tiktokUrl} target="_blank" rel="noopener" class="channel">
+              <span class="channel-label">TikTok</span>
+              <strong>{store.tiktokHandle || 'TikTok'}</strong>
+            </a>
+          </li>
+        )
+      }
+      {
+        store.location && (
+          <li class="channel">
+            <span class="channel-label">Ubicación</span>
+            <strong>{store.location}</strong>
+            {store.locationDetail && <span class="hint">{store.locationDetail}</span>}
+          </li>
+        )
+      }
+      {
+        store.schedule && (
+          <li class="channel">
+            <span class="channel-label">Horario</span>
+            <strong>{store.schedule}</strong>
+            {store.scheduleDetail && <span class="hint">{store.scheduleDetail}</span>}
+          </li>
+        )
+      }
     </ul>
 
-    <form id="contact-form" class="contact-form" method="post" novalidate>
+    <form id="contact-form" class="contact-form" method="post" novalidate data-whatsapp={store.whatsappNumber}>
       <h2>Escríbenos por WhatsApp</h2>
       <label class="field">
         Tu nombre
@@ -61,7 +80,6 @@ import { STORE } from '../config';
 </Layout>
 
 <script>
-  import { STORE } from '../config';
   import { buildContactMessage, whatsappUrl } from '../lib/whatsapp';
 
   const form = document.getElementById('contact-form') as HTMLFormElement;
@@ -72,7 +90,7 @@ import { STORE } from '../config';
 
     const data = new FormData(form);
     const message = buildContactMessage(String(data.get('name')), String(data.get('message')));
-    window.open(whatsappUrl(STORE.whatsappNumber, message), '_blank', 'noopener');
+    window.open(whatsappUrl(form.dataset.whatsapp!, message), '_blank', 'noopener');
   });
 </script>
 

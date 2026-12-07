@@ -23,6 +23,7 @@ function product(overrides: Partial<Product> & { stocks: number[] }): Product {
     isActive: true,
     isFeatured: false,
     isNew: false,
+    comboItems: [],
     variants: stocks.map((stock, index) => ({ id: index + 1, colorName: `Color ${index}`, colorHex: '', imageKey: '', stock })),
     ...rest,
   };

@@ -1,48 +1,92 @@
 ---
 import { getDb } from '../../lib/server/supabase';
 import AdminLayout from '../../layouts/AdminLayout.astro';
-import { listOrders } from '../../lib/db';
+import { listOrdersPage } from '../../lib/db';
 import { formatDateTime, formatPrice } from '../../lib/format';
-import { orderCode, type OrderStatus } from '../../lib/orders';
+import { STATUS_NAMES } from '../../lib/order-export';
+import { addDays, bogotaDay, filtersToQuery, parseOrderFilters, type StatusFilter } from '../../lib/order-filters';
+import { orderCode } from '../../lib/orders';
 
-const STATUS_LABELS: Record<OrderStatus, string> = {
-  pending: 'Pendientes',
-  confirmed: 'Confirmados',
-  cancelled: 'Cancelados',
-};
+const PAGE_SIZE = 25;
 
-const statusParam = Astro.url.searchParams.get('estado') as OrderStatus | null;
-const status: OrderStatus = statusParam && statusParam in STATUS_LABELS ? statusParam : 'pending';
-const orders = await listOrders(getDb(), status);
+const STATUS_TABS: { key: StatusFilter; label: string }[] = [
+  { key: 'pending', label: 'Pendientes' },
+  { key: 'confirmed', label: 'Confirmados' },
+  { key: 'cancelled', label: 'Cancelados' },
+  { key: 'all', label: 'Todos' },
+];
 
+const filters = parseOrderFilters(Astro.url.searchParams, 'pending');
+const { orders, total } = await listOrdersPage(getDb(), filters, PAGE_SIZE);
+const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+const today = bogotaDay(new Date());
+const quickRanges = [
+  { label: 'Hoy', from: today, to: today },
+  { label: 'Últimos 7 días', from: addDays(today, -6), to: today },
+  { label: 'Últimos 30 días', from: addDays(today, -29), to: today },
+  { label: 'Este mes', from: `${today.slice(0, 7)}-01`, to: today },
+];
+const hasFilters = Boolean(filters.from || filters.to || filters.city || filters.search);
+const link = (overrides: Parameters<typeof filtersToQuery>[1]) => `/admin/pedidos?${filtersToQuery(filters, { page: 1, ...overrides })}`;
 ---
 
 <AdminLayout title="Pedidos">
-  <h1>Pedidos</h1>
-  <p class="hint">
-    Los pedidos llegan aquí cuando el cliente pulsa "Pedir por WhatsApp". El stock se descuenta solo cuando confirmas la venta.
-  </p>
+  <div class="ad-head">
+    <div>
+      <h1>Pedidos</h1>
+      <p class="hint">Llegan cuando el cliente pulsa "Pedir por WhatsApp". El stock se descuenta solo al confirmar la venta.</p>
+    </div>
+    <div class="ad-head-actions">
+      <a href="/admin/estadisticas" class="btn btn-ghost btn-small">Ver estadísticas</a>
+      <a href={`/api/admin/orders/export?${filtersToQuery(filters, { page: 1 })}`} class="btn btn-small" download>Exportar a Excel (CSV)</a>
+    </div>
+  </div>
 
-  <nav class="tabs">
-    {
-      (Object.keys(STATUS_LABELS) as OrderStatus[]).map((key) => (
-        <a href={`/admin/pedidos?estado=${key}`} class:list={['tab', { active: key === status }]}>
-          {STATUS_LABELS[key]}
-        </a>
-      ))
-    }
+  <nav class="ad-tabs" aria-label="Estado del pedido">
+    {STATUS_TABS.map((tab) => <a href={link({ status: tab.key })} class:list={{ active: tab.key === filters.status }}>{tab.label}</a>)}
   </nav>
 
-  {orders.length === 0 && <p class="hint">No hay pedidos {STATUS_LABELS[status].toLowerCase()}.</p>}
+  <form class="ad-card filters" method="get" action="/admin/pedidos">
+    <input type="hidden" name="estado" value={filters.status} />
+    <div class="ad-filters">
+      <label class="field">Desde<input type="date" name="desde" value={filters.from} max={today} /></label>
+      <label class="field">Hasta<input type="date" name="hasta" value={filters.to} max={today} /></label>
+      <label class="field">Ciudad<input name="ciudad" value={filters.city} maxlength="60" placeholder="Ej: Cúcuta" /></label>
+      <label class="field">Buscar<input type="search" name="q" value={filters.search} maxlength="80" placeholder="Cliente o EC-0007" /></label>
+      <div class="ad-filter-actions">
+        <button type="submit" class="btn btn-small">Filtrar</button>
+        {hasFilters && <a href={`/admin/pedidos?estado=${filters.status}`} class="btn btn-ghost btn-small">Limpiar</a>}
+      </div>
+    </div>
+    <div class="ad-chips" aria-label="Rangos rápidos">
+      {
+        quickRanges.map((range) => (
+          <a href={link({ from: range.from, to: range.to })} class:list={{ active: filters.from === range.from && filters.to === range.to }}>
+            {range.label}
+          </a>
+        ))
+      }
+    </div>
+  </form>
+
+  <p class="hint result-count" role="status">
+    {total} {total === 1 ? 'pedido' : 'pedidos'}{pageCount > 1 && ` · página ${filters.page} de ${pageCount}`}
+  </p>
 
   <div id="order-error" class="alert" hidden></div>
+
+  {orders.length === 0 && <p class="ad-card ad-empty">No hay pedidos con estos filtros.</p>}
 
   <ul class="orders">
     {
       orders.map((order) => (
-        <li class="order">
+        <li class="ad-card order">
           <div class="order-head">
-            <strong>{orderCode(order.id)}</strong>
+            <div>
+              <strong class="code">{orderCode(order.id)}</strong>
+              <span class:list={['ad-badge', order.status]}>{STATUS_NAMES[order.status]}</span>
+            </div>
             <span class="hint">{formatDateTime(order.createdAt)}</span>
           </div>
           <p class="customer">
@@ -71,6 +115,11 @@ const orders = await listOrders(getDb(), status);
                   Confirmar venta
                 </button>
               )}
+              {order.status === 'cancelled' && (
+                <button type="button" class="btn btn-small" data-order={order.id} data-status="confirmed" data-again>
+                  Volver a confirmar
+                </button>
+              )}
               {order.status !== 'cancelled' && (
                 <button type="button" class="btn btn-ghost btn-small" data-order={order.id} data-status="cancelled">
                   Cancelar
@@ -82,17 +131,33 @@ const orders = await listOrders(getDb(), status);
       ))
     }
   </ul>
+
+  {
+    pageCount > 1 && (
+      <nav class="ad-pager" aria-label="Páginas">
+        {filters.page > 1 ? <a href={link({ page: filters.page - 1 })} class="btn btn-ghost btn-small">← Anterior</a> : <span />}
+        <span>
+          {filters.page} / {pageCount}
+        </span>
+        {filters.page < pageCount ? <a href={link({ page: filters.page + 1 })} class="btn btn-ghost btn-small">Siguiente →</a> : <span />}
+      </nav>
+    )
+  }
 </AdminLayout>
 
 <script>
   const errorBox = document.getElementById('order-error')!;
 
+  const QUESTIONS = {
+    confirm: '¿Confirmar esta venta? Se descontará el stock.',
+    again: '¿Volver a confirmar este pedido cancelado? Se descontará el stock otra vez.',
+    cancel: '¿Cancelar este pedido? Si ya estaba confirmado, el stock se devuelve. El pedido no se borra.',
+  };
+
   document.querySelectorAll<HTMLButtonElement>('button[data-order]').forEach((button) => {
     button.addEventListener('click', async () => {
       const isConfirm = button.dataset.status === 'confirmed';
-      const question = isConfirm
-        ? '¿Confirmar esta venta? Se descontará el stock.'
-        : '¿Cancelar este pedido? Si ya estaba confirmado, el stock se devuelve.';
+      const question = isConfirm ? (button.hasAttribute('data-again') ? QUESTIONS.again : QUESTIONS.confirm) : QUESTIONS.cancel;
       if (!confirm(question)) return;
 
       button.disabled = true;
@@ -109,38 +174,21 @@ const orders = await listOrders(getDb(), status);
       const result = (await response.json().catch(() => ({}))) as { errors?: string[] };
       errorBox.textContent = (result.errors ?? ['No se pudo actualizar el pedido.']).join(' ');
       errorBox.hidden = false;
+      errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
       button.disabled = false;
     });
   });
 </script>
 
 <style>
-  h1 {
-    font-size: 1.5rem;
-    margin: 0 0 4px;
+  .filters {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 12px;
   }
 
-  .tabs {
-    display: flex;
-    gap: 8px;
-    margin: 16px 0;
-    overflow-x: auto;
-  }
-
-  .tab {
-    padding: 8px 16px;
-    border-radius: 999px;
-    border: 1.5px solid var(--line);
-    background: var(--surface);
-    text-decoration: none;
-    font-size: 0.9rem;
-    flex-shrink: 0;
-  }
-
-  .tab.active {
-    background: var(--navy);
-    border-color: var(--navy);
-    color: #fff;
+  .result-count {
+    margin: 0 0 10px;
   }
 
   .alert {
@@ -156,12 +204,9 @@ const orders = await listOrders(getDb(), status);
   }
 
   .order {
-    padding: 16px;
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow);
     display: grid;
     gap: 10px;
+    padding: 16px;
   }
 
   .order-head {
@@ -169,6 +214,12 @@ const orders = await listOrders(getDb(), status);
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
+  }
+
+  .order-head > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
   .customer {

@@ -1,5 +1,8 @@
 ---
 import '../styles/global.css';
+import '../styles/admin.css';
+import { countPendingOrders } from '../lib/db';
+import { getDb } from '../lib/server/supabase';
 
 interface Props {
   title: string;
@@ -8,6 +11,22 @@ interface Props {
 const { title } = Astro.props;
 const path = Astro.url.pathname;
 const adminEmail = Astro.locals.adminEmail;
+const pendingOrders = await countPendingOrders(getDb());
+
+// Stroke icons (24x24) drawn inline so they take the color of the text
+const navLinks = [
+  { href: '/admin', label: 'Resumen', icon: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>' },
+  { href: '/admin/pedidos', label: 'Pedidos', icon: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>' },
+  { href: '/admin/estadisticas', label: 'Estadísticas', icon: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>' },
+  { href: '/admin/productos', label: 'Productos', icon: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>' },
+  { href: '/admin/categorias', label: 'Categorías', icon: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>' },
+  { href: '/admin/contenido', label: 'Contenido', icon: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>' },
+  { href: '/admin/actividad', label: 'Actividad', icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
+];
+
+function isActive(href: string): boolean {
+  return href === '/admin' ? path === '/admin' : path.startsWith(href);
+}
 ---
 
 <!doctype html>
@@ -22,101 +41,255 @@ const adminEmail = Astro.locals.adminEmail;
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   </head>
-  <body>
-    <header class="admin-header">
-      <div class="container admin-nav">
-        <a href="/admin" class="admin-brand"><img src="/logo.png" alt="" width="32" height="26" /> Admin</a>
-        <nav>
-          <a href="/admin" class:list={{ active: path === '/admin' || path.startsWith('/admin/actividad') }}>Resumen</a>
-          <a href="/admin/productos" class:list={{ active: path.startsWith('/admin/productos') }}>Productos</a>
-          <a href="/admin/categorias" class:list={{ active: path.startsWith('/admin/categorias') }}>Categorías</a>
-          <a href="/admin/pedidos" class:list={{ active: path.startsWith('/admin/pedidos') }}>Pedidos</a>
-          <a href="/" target="_blank">Ver tienda ↗</a>
-        </nav>
-        <div class="session">
-          <span title="Sesión iniciada">{adminEmail}</span>
-          <form method="post" action="/api/auth/logout">
-            <button type="submit">Cerrar sesión</button>
-          </form>
-        </div>
-      </div>
+  <body class="admin">
+    <header class="topbar">
+      <button type="button" class="menu-button" id="admin-menu" aria-controls="admin-sidebar" aria-expanded="false" aria-label="Abrir menú">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"></path></svg>
+      </button>
+      <a href="/admin" class="brand"><img src="/logo.png" alt="" width="30" height="25" /> Admin</a>
     </header>
-    <main class="container admin-main">
+
+    <aside class="sidebar" id="admin-sidebar">
+      <a href="/admin" class="brand sidebar-brand"><img src="/logo.png" alt="" width="34" height="28" /> <span>EsencialesCol<small>Panel de administración</small></span></a>
+      <nav aria-label="Administración">
+        {
+          navLinks.map((link) => (
+            <a href={link.href} class:list={{ active: isActive(link.href) }} aria-current={isActive(link.href) ? 'page' : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" set:html={link.icon} />
+              <span>{link.label}</span>
+              {link.href === '/admin/pedidos' && pendingOrders > 0 && (
+                <span class="count" title={`${pendingOrders} pedidos pendientes`}>{pendingOrders}</span>
+              )}
+            </a>
+          ))
+        }
+      </nav>
+      <div class="sidebar-foot">
+        <a href="/" target="_blank" class="store-link">Ver tienda ↗</a>
+        <span class="session" title="Sesión iniciada">{adminEmail}</span>
+        <form method="post" action="/api/auth/logout">
+          <button type="submit">Cerrar sesión</button>
+        </form>
+      </div>
+    </aside>
+    <div class="backdrop" id="admin-backdrop" hidden></div>
+
+    <main class="admin-main">
       <slot />
     </main>
   </body>
 </html>
 
+<script>
+  const menuButton = document.getElementById('admin-menu')!;
+  const sidebar = document.getElementById('admin-sidebar')!;
+  const backdrop = document.getElementById('admin-backdrop')!;
+
+  function setMenuOpen(open: boolean) {
+    sidebar.classList.toggle('open', open);
+    backdrop.hidden = !open;
+    menuButton.setAttribute('aria-expanded', String(open));
+  }
+
+  menuButton.addEventListener('click', () => setMenuOpen(!sidebar.classList.contains('open')));
+  backdrop.addEventListener('click', () => setMenuOpen(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') setMenuOpen(false);
+  });
+</script>
+
 <style>
-  .admin-header {
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 0 12px;
     background: var(--navy);
     color: #fff;
   }
 
-  .admin-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 56px;
-    flex-wrap: wrap;
+  .menu-button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
   }
 
-  .admin-brand {
+  .menu-button svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .brand {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     font-weight: 700;
     text-decoration: none;
   }
 
-  .admin-brand img {
+  .brand img {
     filter: brightness(0) invert(1);
   }
 
-  nav {
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: 260px;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    font-size: 0.9rem;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px 14px;
+    background: var(--navy);
+    color: #fff;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
   }
 
-  nav a {
-    padding: 6px 12px;
-    border-radius: 999px;
-    text-decoration: none;
+  .sidebar.open {
+    transform: none;
   }
 
-  nav a.active,
-  nav a:hover {
-    background: var(--navy-soft);
+  .sidebar-brand {
+    padding: 0 8px;
   }
 
-  .session {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 0.8rem;
+  .sidebar-brand span {
+    display: grid;
+    line-height: 1.2;
+  }
+
+  .sidebar-brand small {
+    font-size: 0.72rem;
+    font-weight: 500;
     color: var(--mint-strong);
   }
 
-  .session button {
-    padding: 4px 10px;
-    border: 1px solid var(--navy-soft);
-    border-radius: 999px;
-    background: none;
-    font: inherit;
-    cursor: pointer;
-    color: #fff;
-    text-decoration: none;
+  nav {
+    display: grid;
+    gap: 2px;
   }
 
-  .session button:hover {
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    text-decoration: none;
+    font-size: 0.92rem;
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  nav a:hover {
+    background: var(--navy-soft);
+    color: #fff;
+  }
+
+  nav a.active {
+    background: var(--mint);
+    color: var(--navy);
+    font-weight: 600;
+  }
+
+  .count {
+    margin-left: auto;
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #c77d00;
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .sidebar-foot {
+    margin-top: auto;
+    display: grid;
+    gap: 10px;
+    padding: 14px 8px 0;
+    border-top: 1px solid var(--navy-soft);
+    font-size: 0.82rem;
+  }
+
+  .store-link {
+    text-decoration: none;
+    color: var(--mint-strong);
+  }
+
+  .session {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  .sidebar-foot button {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--navy-soft);
+    border-radius: 10px;
+    background: none;
+    font: inherit;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .sidebar-foot button:hover {
     background: var(--navy-soft);
   }
 
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(15, 16, 32, 0.45);
+  }
+
   .admin-main {
-    padding-top: 24px;
-    padding-bottom: 64px;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+  }
+
+  @media (min-width: 960px) {
+    .topbar,
+    .backdrop {
+      display: none;
+    }
+
+    .sidebar {
+      transform: none;
+      transition: none;
+    }
+
+    .admin-main {
+      padding: 32px 32px 64px calc(260px + 32px);
+      max-width: calc(1200px + 260px);
+      margin: 0;
+    }
   }
 </style>

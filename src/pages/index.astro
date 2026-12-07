@@ -2,9 +2,14 @@
 import { getDb } from '../lib/server/supabase';
 import ProductSection from '../components/ProductSection.astro';
 import Layout from '../layouts/Layout.astro';
+import { isWithinDates } from '../lib/content';
 import { listCategories, listHomeSection, listLatestProducts } from '../lib/db';
+import { imageUrl } from '../lib/images';
+import { bogotaDay } from '../lib/order-filters';
+import { loadSiteContent } from '../lib/server/site-content';
 
-const [featured, newProducts, saleProducts, categories] = await Promise.all([
+const [{ home, promotions }, featured, newProducts, saleProducts, categories] = await Promise.all([
+  loadSiteContent(Astro.locals),
   listHomeSection(getDb(), 'featured', 8),
   listHomeSection(getDb(), 'new', 4),
   listHomeSection(getDb(), 'sale', 4),
@@ -18,13 +23,9 @@ const HOME_CATEGORY_LIMIT = 6;
 const visibleCategories = categories.filter((category) => category.productCount > 0);
 const homeCategories = visibleCategories.slice(0, HOME_CATEGORY_LIMIT);
 
-const highlights = ['Envíos a toda Colombia', 'Garantía y respaldo real', 'Atención por WhatsApp'];
-
-const promises = [
-  { title: 'Seleccionamos', text: 'Solo productos útiles, probados y con criterio.' },
-  { title: 'Explicamos', text: 'Claro y sencillo: cómo se usa y para qué sirve.' },
-  { title: 'Acompañamos', text: 'Después de comprar seguimos contigo.' },
-];
+const today = bogotaDay(new Date());
+// Los banners se prenden y se apagan solos según las fechas que puso el admin
+const banners = promotions.banners.filter((banner) => banner.enabled && isWithinDates(banner.startDate, banner.endDate, today));
 ---
 
 <Layout>
@@ -33,16 +34,20 @@ const promises = [
     <span class="blob blob-two" aria-hidden="true"></span>
     <div class="container hero-inner">
       <div class="hero-copy">
-        <p class="eyebrow">Tecnología útil para todos los días</p>
-        <h1>Comprar bien también puede sentirse <span class="highlight">fácil.</span></h1>
-        <p class="lead">Seleccionamos lo que sí resuelve, te explicamos cómo usarlo y te acompañamos después de comprar.</p>
+        {home.heroEyebrow && <p class="eyebrow">{home.heroEyebrow}</p>}
+        <h1>{home.heroTitle} {home.heroHighlight && <span class="highlight">{home.heroHighlight}</span>}</h1>
+        {home.heroLead && <p class="lead">{home.heroLead}</p>}
         <div class="hero-actions">
-          <a href="/productos" class="btn">Ver productos</a>
-          <a href="/contacto" class="btn btn-ghost">Hablemos</a>
+          {home.primaryLabel && <a href={home.primaryLink || '/productos'} class="btn">{home.primaryLabel}</a>}
+          {home.secondaryLabel && <a href={home.secondaryLink || '/contacto'} class="btn btn-ghost">{home.secondaryLabel}</a>}
         </div>
-        <ul class="highlights">
-          {highlights.map((item) => <li>{item}</li>)}
-        </ul>
+        {
+          home.highlights.length > 0 && (
+            <ul class="highlights">
+              {home.highlights.map((item) => <li>{item.text}</li>)}
+            </ul>
+          )
+        }
       </div>
       <div class="hero-visual" aria-hidden="true">
         <span class="ring"></span>
@@ -53,15 +58,36 @@ const promises = [
     </div>
   </section>
 
+  {
+    banners.length > 0 && (
+      <section class="container banners" aria-label="Promociones">
+        {banners.map((banner) => (
+          <article class:list={['banner', { 'has-image': banner.imageKey }]}>
+            {banner.imageKey && <img src={imageUrl(banner.imageKey)} alt="" loading="lazy" width="600" height="400" />}
+            <div class="banner-copy">
+              <h2>{banner.title}</h2>
+              {banner.text && <p>{banner.text}</p>}
+              {banner.link && (
+                <a href={banner.link} class="btn btn-small">
+                  {banner.buttonLabel || 'Ver promoción'}
+                </a>
+              )}
+            </div>
+          </article>
+        ))}
+      </section>
+    )
+  }
+
   <ProductSection
     eyebrow={featured.length > 0 ? 'Destacados' : 'Recién llegados'}
-    title={featured.length > 0 ? 'Los favoritos de nuestros clientes' : 'Lo más reciente'}
+    title={featured.length > 0 ? home.featuredTitle : 'Lo más reciente'}
     linkHref="/productos"
     products={showcase}
   />
 
   {
-    visibleCategories.length > 0 && (
+    home.showCategories && visibleCategories.length > 0 && (
       <section class="container section">
         <div class="section-head">
           <div>
@@ -91,19 +117,19 @@ const promises = [
     )
   }
 
-  <ProductSection eyebrow="Nuevos" title="Acaba de llegar" linkHref="/productos?nuevos=1" products={newProducts} />
-  <ProductSection eyebrow="Ofertas" title="Precios especiales" linkHref="/productos?oferta=1" products={saleProducts} />
+  {home.showNew && <ProductSection eyebrow="Nuevos" title={home.newTitle} linkHref="/productos?nuevos=1" products={newProducts} />}
+  {home.showSale && <ProductSection eyebrow="Ofertas" title={home.saleTitle} linkHref="/productos?oferta=1" products={saleProducts} />}
 
   <section class="container section">
     <div class="trust">
       <div>
         <p class="eyebrow trust-eyebrow">Por qué EsencialesCol</p>
-        <h2>Comprar tecnología no debería sentirse como una apuesta.</h2>
+        <h2>{home.trustTitle}</h2>
         <a href="/nosotros" class="btn btn-light">Conócenos</a>
       </div>
       <ol class="promises">
         {
-          promises.map((promise, index) => (
+          home.promises.map((promise, index) => (
             <li>
               <span class="promise-number">{String(index + 1).padStart(2, '0')}</span>
               <strong>{promise.title}</strong>
@@ -117,6 +143,63 @@ const promises = [
 </Layout>
 
 <style>
+  .banners {
+    display: grid;
+    gap: 16px;
+    padding-top: 32px;
+  }
+
+  @media (min-width: 760px) {
+    .banners {
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    }
+  }
+
+  .banner {
+    display: grid;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: var(--navy);
+    color: #fff;
+    box-shadow: var(--shadow);
+  }
+
+  .banner.has-image {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .banner img {
+    width: 100%;
+    height: 100%;
+    min-height: 160px;
+    max-height: 240px;
+    object-fit: cover;
+  }
+
+  .banner-copy {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: 8px;
+    padding: 24px;
+  }
+
+  .banner h2 {
+    margin: 0;
+    font-size: 1.3rem;
+  }
+
+  .banner p {
+    margin: 0;
+    color: var(--mint-strong);
+  }
+
+  .banner .btn {
+    margin-top: 6px;
+    background: var(--mint);
+    color: var(--navy);
+  }
+
   .hero {
     position: relative;
     overflow: hidden;

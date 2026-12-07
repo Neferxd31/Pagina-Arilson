@@ -26,6 +26,8 @@ export interface ProductInput {
   isActive: boolean;
   isFeatured: boolean;
   isNew: boolean;
+  // Combo: ids de los productos que incluye; vacío = producto normal
+  comboItems: number[];
   variants: VariantInput[];
 }
 
@@ -33,6 +35,7 @@ const MAX_PRICE = 100_000_000;
 const MAX_IMAGES = 10;
 const MAX_VARIANTS = 20;
 const MAX_PRICE_TIERS = 10;
+const MAX_COMBO_ITEMS = 10;
 const IMAGE_KEY_PATTERN = /^p\/[a-f0-9-]{36}\.jpg$/;
 const HEX_PATTERN = /^#[0-9a-f]{6}$/i;
 
@@ -102,6 +105,11 @@ export function validateProductInput(
     };
   });
 
+  const rawComboItems = Array.isArray(source.comboItems) ? source.comboItems : [];
+  const comboItems = [...new Set(rawComboItems.map(Number))];
+  if (comboItems.some((id) => !Number.isSafeInteger(id) || id < 1)) errors.push('Hay un producto inválido en el combo.');
+  if (comboItems.length > MAX_COMBO_ITEMS) errors.push(`Un combo puede incluir máximo ${MAX_COMBO_ITEMS} productos.`);
+
   const colorNames = variants.map((variant) => variant.colorName.toLowerCase());
   if (new Set(colorNames).size !== colorNames.length) errors.push('Hay colores repetidos.');
 
@@ -126,6 +134,7 @@ export function validateProductInput(
       isActive: source.isActive === true,
       isFeatured: source.isFeatured === true,
       isNew: source.isNew === true,
+      comboItems,
       variants,
     },
   };

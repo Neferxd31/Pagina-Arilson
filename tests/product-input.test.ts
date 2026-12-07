@@ -32,6 +32,19 @@ describe('validateProductInput', () => {
     expect(result.value.variants[1].id).toBe(4);
     expect(result.value.isFeatured).toBe(false);
     expect(result.value.isNew).toBe(false);
+    expect(result.value.comboItems).toEqual([]);
+  });
+
+  it('reads the products included in a combo without repeats', () => {
+    const result = validateProductInput({ ...validProduct, comboItems: [3, '5', 3] }, categorySlugs);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.comboItems).toEqual([3, 5]);
+  });
+
+  it('rejects invalid combo items', () => {
+    expect(validateProductInput({ ...validProduct, comboItems: ['abc'] }, categorySlugs).ok).toBe(false);
+    expect(validateProductInput({ ...validProduct, comboItems: Array.from({ length: 11 }, (_, index) => index + 1) }, categorySlugs).ok).toBe(false);
   });
 
   it('accepts categories created by the admin', () => {

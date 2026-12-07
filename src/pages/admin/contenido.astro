@@ -1,0 +1,365 @@
+---
+import { getDb } from '../../lib/server/supabase';
+import ContentField from '../../components/admin/ContentField.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { SECTIONS, type FieldDef, type ListDef, type SectionValues } from '../../lib/content';
+import { getSiteContent } from '../../lib/db';
+
+const PREVIEW_PATHS: Record<string, string> = {
+  store: '/contacto',
+  home: '/',
+  about: '/nosotros',
+  legal: '/envios',
+  promotions: '/',
+};
+
+const requested = Astro.url.searchParams.get('seccion');
+const section = SECTIONS.find((entry) => entry.key === requested) ?? SECTIONS[0];
+const content = (await getSiteContent(getDb())) as unknown as Record<string, SectionValues>;
+const values = content[section.key];
+
+const isList = (field: FieldDef | ListDef): field is ListDef => field.kind === 'list';
+// A new list item starts empty, except "Activo", which starts on
+const emptyValue = (field: FieldDef) => (field.kind === 'toggle' ? true : '');
+---
+
+<AdminLayout title="Contenido">
+  <div class="ad-head">
+    <div>
+      <h1>Contenido de la página</h1>
+      <p class="hint">Cambia textos, datos de contacto y promociones sin tocar código. Los cambios se ven en la tienda en segundos.</p>
+    </div>
+    <div class="ad-head-actions">
+      <a href={PREVIEW_PATHS[section.key]} target="_blank" class="btn btn-ghost btn-small">Ver en la tienda ↗</a>
+    </div>
+  </div>
+
+  <nav class="ad-tabs" aria-label="Secciones">
+    {SECTIONS.map((entry) => <a href={`/admin/contenido?seccion=${entry.key}`} class:list={{ active: entry.key === section.key }}>{entry.title}</a>)}
+  </nav>
+
+  <form id="content-form" class="ad-card content-form" data-section={section.key} novalidate>
+    <h2>{section.title}</h2>
+    <p class="hint">{section.description}</p>
+
+    <div class="fields">
+      {
+        section.fields.map((field) =>
+          isList(field) ? (
+            <fieldset class="list" data-list={field.key} data-max={field.max}>
+              <legend>{field.label}</legend>
+              {field.hint && <p class="hint">{field.hint}</p>}
+              <ol class="items">
+                {(values[field.key] as Record<string, string | boolean>[]).map((item) => (
+                  <li class="item">
+                    <div class="item-fields">
+                      {field.fields.map((itemField) => (
+                        <ContentField field={itemField} value={item[itemField.key] ?? emptyValue(itemField)} />
+                      ))}
+                    </div>
+                    <div class="item-actions">
+                      <button type="button" data-move="-1" aria-label="Subir">↑</button>
+                      <button type="button" data-move="1" aria-label="Bajar">↓</button>
+                      <button type="button" data-remove-item aria-label={`Quitar ${field.itemLabel.toLowerCase()}`}>✕</button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <template>
+                <li class="item">
+                  <div class="item-fields">
+                    {field.fields.map((itemField) => (
+                      <ContentField field={itemField} value={emptyValue(itemField)} />
+                    ))}
+                  </div>
+                  <div class="item-actions">
+                    <button type="button" data-move="-1" aria-label="Subir">↑</button>
+                    <button type="button" data-move="1" aria-label="Bajar">↓</button>
+                    <button type="button" data-remove-item aria-label={`Quitar ${field.itemLabel.toLowerCase()}`}>✕</button>
+                  </div>
+                </li>
+              </template>
+              <button type="button" class="btn btn-ghost btn-small" data-add-item>+ Agregar {field.itemLabel.toLowerCase()}</button>
+            </fieldset>
+          ) : (
+            <ContentField field={field} value={values[field.key] as string | boolean} />
+          ),
+        )
+      }
+    </div>
+
+    <div id="content-errors" class="alert" hidden></div>
+    <div class="ad-save-bar">
+      <span class="hint" id="save-status" role="status"></span>
+      <button type="submit" class="btn" id="save-content">Guardar cambios</button>
+    </div>
+  </form>
+</AdminLayout>
+
+<script>
+  import { imageUrl } from '../../lib/images';
+  import { uploadImage } from '../../scripts/image-upload';
+
+  const form = document.getElementById('content-form') as HTMLFormElement;
+  const errorBox = document.getElementById('content-errors')!;
+  const saveButton = document.getElementById('save-content') as HTMLButtonElement;
+  const saveStatus = document.getElementById('save-status')!;
+  let dirty = false;
+
+  function readInput(input: HTMLInputElement | HTMLTextAreaElement): string | boolean {
+    return input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked : input.value;
+  }
+
+  function readFields(scope: Element, ownList: Element | null): Record<string, string | boolean> {
+    const values: Record<string, string | boolean> = {};
+    scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-field]').forEach((input) => {
+      // Each value belongs to the closest list: top-level fields skip inputs that live inside a list
+      if (input.closest('[data-list]') !== ownList) return;
+      values[input.dataset.field!] = readInput(input);
+    });
+    return values;
+  }
+
+  function collect(): Record<string, unknown> {
+    const values: Record<string, unknown> = readFields(form, null);
+    form.querySelectorAll<HTMLElement>('[data-list]').forEach((list) => {
+      values[list.dataset.list!] = [...list.querySelectorAll(':scope > .items > .item')].map((item) => readFields(item, list));
+    });
+    return values;
+  }
+
+  function showErrors(errors: string[]) {
+    errorBox.replaceChildren(...errors.map((error) => Object.assign(document.createElement('p'), { textContent: error })));
+    errorBox.hidden = false;
+    errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  form.addEventListener('input', () => {
+    dirty = true;
+    saveStatus.textContent = 'Cambios sin guardar';
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    if (dirty) event.preventDefault();
+  });
+
+  form.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const item = target.closest<HTMLElement>('.item');
+
+    const addButton = target.closest<HTMLElement>('[data-add-item]');
+    if (addButton) {
+      const list = addButton.closest<HTMLElement>('[data-list]')!;
+      const items = list.querySelector(':scope > .items')!;
+      if (items.children.length >= Number(list.dataset.max)) {
+        showErrors([`Máximo ${list.dataset.max} en esta lista.`]);
+        return;
+      }
+      const template = list.querySelector<HTMLTemplateElement>(':scope > template')!;
+      items.append(template.content.cloneNode(true));
+      dirty = true;
+      return;
+    }
+    if (!item) return;
+
+    if (target.closest('[data-remove-item]')) {
+      item.remove();
+      dirty = true;
+    }
+    const move = target.closest<HTMLElement>('[data-move]');
+    if (move) {
+      const sibling = move.dataset.move === '-1' ? item.previousElementSibling : item.nextElementSibling?.nextElementSibling ?? null;
+      if (move.dataset.move === '-1' && !sibling) return;
+      item.parentElement!.insertBefore(item, sibling);
+      dirty = true;
+    }
+  });
+
+  form.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest('[data-remove-image]');
+    if (!button) return;
+    const field = button.closest('.image-field')!;
+    field.querySelector<HTMLInputElement>('[data-field]')!.value = '';
+    field.querySelector<HTMLImageElement>('[data-preview]')!.hidden = true;
+    (button as HTMLElement).hidden = true;
+    dirty = true;
+  });
+
+  form.addEventListener('change', async (event) => {
+    const input = event.target as HTMLInputElement;
+    if (!input.matches('[data-upload]') || !input.files?.[0]) return;
+    const field = input.closest('.image-field')!;
+    const status = field.querySelector('[data-upload-status]')!;
+    status.textContent = 'Subiendo imagen…';
+    try {
+      const key = await uploadImage(input.files[0]);
+      field.querySelector<HTMLInputElement>('[data-field]')!.value = key;
+      const preview = field.querySelector<HTMLImageElement>('[data-preview]')!;
+      preview.src = imageUrl(key);
+      preview.hidden = false;
+      field.querySelector<HTMLElement>('[data-remove-image]')!.hidden = false;
+      status.textContent = 'Imagen lista. Recuerda guardar.';
+      dirty = true;
+    } catch {
+      status.textContent = 'No se pudo subir la imagen. Prueba con otra (JPG o PNG).';
+    } finally {
+      input.value = '';
+    }
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    errorBox.hidden = true;
+    saveButton.disabled = true;
+    saveStatus.textContent = 'Guardando…';
+
+    try {
+      const response = await fetch(`/api/admin/content/${form.dataset.section}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collect()),
+      });
+      const result = (await response.json().catch(() => ({}))) as { errors?: string[] };
+      if (!response.ok) {
+        showErrors(result.errors ?? ['No se pudo guardar. Intenta de nuevo.']);
+        saveStatus.textContent = '';
+        return;
+      }
+      dirty = false;
+      saveStatus.textContent = 'Guardado ✓';
+    } catch {
+      showErrors(['Revisa tu conexión a internet e intenta de nuevo.']);
+      saveStatus.textContent = '';
+    } finally {
+      saveButton.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .content-form {
+    display: grid;
+    gap: 6px;
+    max-width: 860px;
+  }
+
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    margin-top: 12px;
+  }
+
+  .fields :global(.wide),
+  .fields :global(.toggle),
+  .list {
+    grid-column: 1 / -1;
+  }
+
+  .fields :global(.field > span:first-child) {
+    font-weight: 500;
+  }
+
+  .fields :global(.required) {
+    color: var(--danger);
+    margin-left: 2px;
+  }
+
+  .fields :global(.mono) {
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .fields :global(.toggle) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+  }
+
+  .fields :global(.image-row) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .fields :global(.image-row img) {
+    width: 96px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+
+  .list {
+    margin: 0;
+    padding: 16px;
+    border: 1.5px dashed var(--line);
+    border-radius: var(--radius);
+    display: grid;
+    gap: 12px;
+  }
+
+  .list legend {
+    padding: 0 6px;
+    font-weight: 600;
+  }
+
+  .list > .hint {
+    margin: 0;
+  }
+
+  .items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 10px;
+    counter-reset: item;
+  }
+
+  .item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--bg);
+    counter-increment: item;
+  }
+
+  .item-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+
+  .item-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .item-actions button {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  .item-actions button:hover {
+    border-color: var(--navy);
+  }
+
+  .alert {
+    margin-top: 12px;
+  }
+
+  .alert :global(p) {
+    margin: 0 0 4px;
+  }
+</style>

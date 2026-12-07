@@ -1,6 +1,9 @@
 ---
 import '../styles/global.css';
 import { STORE } from '../config';
+import { formatWhatsapp, isWithinDates } from '../lib/content';
+import { bogotaDay } from '../lib/order-filters';
+import { loadSiteContent } from '../lib/server/site-content';
 
 interface Props {
   title?: string;
@@ -10,11 +13,16 @@ interface Props {
   canonicalPath?: string;
 }
 
-const { title, description = STORE.description, image = '/og-default.jpg', canonicalPath = Astro.url.pathname } = Astro.props;
+const { store, promotions } = await loadSiteContent(Astro.locals);
+const { title, description = store.seoDescription, image = '/og-default.jpg', canonicalPath = Astro.url.pathname } = Astro.props;
 const canonicalUrl = new URL(canonicalPath, Astro.url.origin).href;
 const pageTitle = title ? `${title} | ${STORE.name}` : `${STORE.name} · ${STORE.tagline}`;
 const imageUrl = new URL(image, Astro.url.origin).href;
-const whatsappLink = `https://wa.me/${STORE.whatsappNumber}`;
+const whatsappLink = `https://wa.me/${store.whatsappNumber}`;
+const showAnnouncement =
+  promotions.announcementEnabled &&
+  promotions.announcementText !== '' &&
+  isWithinDates(promotions.announcementStart, promotions.announcementEnd, bogotaDay(new Date()));
 
 const navLinks = [
   { href: '/', label: 'Inicio' },
@@ -61,6 +69,13 @@ function isActive(href: string): boolean {
     />
   </head>
   <body>
+    {
+      showAnnouncement && (
+        <div class="announcement">
+          {promotions.announcementLink ? <a href={promotions.announcementLink}>{promotions.announcementText} →</a> : <span>{promotions.announcementText}</span>}
+        </div>
+      )
+    }
     <header class="site-header">
       <div class="container header-inner">
         <a href="/" class="brand" aria-label={`${STORE.name} inicio`}>
@@ -102,7 +117,7 @@ function isActive(href: string): boolean {
       <div class="container footer-grid">
         <div>
           <p class="footer-brand">ESENCIALESCOL</p>
-          <p>Tecnología útil, accesible y cercana. Desde Cúcuta para toda Colombia.</p>
+          <p>{store.footerText}</p>
         </div>
         <div>
           <p class="footer-title">Explora</p>
@@ -114,9 +129,9 @@ function isActive(href: string): boolean {
         <div>
           <p class="footer-title">Hablemos</p>
           <ul>
-            <li><a href={whatsappLink} target="_blank" rel="noopener">WhatsApp {STORE.whatsappDisplay}</a></li>
-            <li><a href={STORE.instagramUrl} target="_blank" rel="noopener">Instagram</a></li>
-            <li><a href={STORE.tiktokUrl} target="_blank" rel="noopener">TikTok</a></li>
+            <li><a href={whatsappLink} target="_blank" rel="noopener">WhatsApp {formatWhatsapp(store.whatsappNumber)}</a></li>
+            {store.instagramUrl && <li><a href={store.instagramUrl} target="_blank" rel="noopener">Instagram</a></li>}
+            {store.tiktokUrl && <li><a href={store.tiktokUrl} target="_blank" rel="noopener">TikTok</a></li>}
           </ul>
         </div>
       </div>
@@ -201,6 +216,23 @@ function isActive(href: string): boolean {
 </html>
 
 <style>
+  .announcement {
+    padding: 8px 16px;
+    background: var(--navy);
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .announcement a {
+    text-decoration: none;
+  }
+
+  .announcement a:hover {
+    text-decoration: underline;
+  }
+
   .site-header {
     position: sticky;
     top: 0;

@@ -7,6 +7,8 @@ export type ActivityAction =
   | 'category.delete'
   | 'order.confirmed'
   | 'order.cancelled'
+  | 'orders.export'
+  | 'content.update'
   | 'images.cleanup';
 
 const ACTION_LABELS: Record<ActivityAction, string> = {
@@ -18,6 +20,8 @@ const ACTION_LABELS: Record<ActivityAction, string> = {
   'category.delete': 'Eliminó la categoría',
   'order.confirmed': 'Confirmó el pedido',
   'order.cancelled': 'Canceló el pedido',
+  'orders.export': 'Exportó pedidos',
+  'content.update': 'Editó el contenido de',
   'images.cleanup': 'Limpió fotos sin usar',
 };
 

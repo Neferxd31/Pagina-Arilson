@@ -92,8 +92,12 @@ describe('stockChanges', () => {
     expect(stockChanges(lines, 'confirmed', 'cancelled')).toEqual([{ variantId: 1, delta: 2 }]);
   });
 
+  it('discounts stock again when a cancelled order is confirmed', () => {
+    expect(stockChanges(lines, 'cancelled', 'confirmed')).toEqual([{ variantId: 1, delta: -2 }]);
+  });
+
   it('rejects invalid transitions', () => {
-    expect(stockChanges(lines, 'cancelled', 'confirmed')).toBeNull();
+    expect(stockChanges(lines, 'cancelled', 'pending')).toBeNull();
     expect(stockChanges(lines, 'confirmed', 'confirmed')).toBeNull();
   });
 });

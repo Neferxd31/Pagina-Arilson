@@ -1,0 +1,503 @@
+---
+import { getDb } from '../../lib/server/supabase';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { listAllOrders } from '../../lib/db';
+import { formatPrice } from '../../lib/format';
+import { addDays, bogotaDay, parseOrderFilters } from '../../lib/order-filters';
+import { computeOrderStats, projectMonth, type RankedItem } from '../../lib/order-stats';
+
+const today = bogotaDay(new Date());
+const monthStart = `${today.slice(0, 7)}-01`;
+const previousMonthStart = `${addDays(monthStart, -1).slice(0, 7)}-01`;
+
+const params = parseOrderFilters(Astro.url.searchParams, 'all');
+const to = params.to && params.to <= today ? params.to : today;
+const from = params.from && params.from <= to ? params.from : addDays(to, -29);
+const range = { status: 'all' as const, from, to, city: '', search: '' };
+
+const [rangeOrders, monthOrders] = await Promise.all([
+  listAllOrders(getDb(), range),
+  listAllOrders(getDb(), { ...range, status: 'confirmed', from: previousMonthStart, to: today }),
+]);
+const stats = computeOrderStats(rangeOrders, from, to);
+const projection = projectMonth(monthOrders, today);
+
+const quickRanges = [
+  { label: '7 días', from: addDays(today, -6), to: today },
+  { label: '30 días', from: addDays(today, -29), to: today },
+  { label: '90 días', from: addDays(today, -89), to: today },
+  { label: 'Este mes', from: monthStart, to: today },
+  { label: 'Mes pasado', from: previousMonthStart, to: addDays(monthStart, -1) },
+  { label: 'Este año', from: `${today.slice(0, 4)}-01-01`, to: today },
+];
+
+const compactFormatter = new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 });
+const compact = (value: number) => `$${compactFormatter.format(value).replace(/\s/g, ' ')}`;
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+const maxRevenue = Math.max(...stats.series.map((point) => point.revenue), 0);
+// Solo algunas fechas bajo las barras para que no se monten entre sí
+const labelEvery = Math.max(1, Math.ceil(stats.series.length / 8));
+const gridValues = maxRevenue > 0 ? [maxRevenue, maxRevenue / 2, 0] : [0];
+
+const statusParts = [
+  { key: 'confirmed', label: 'Confirmados', count: stats.confirmedCount },
+  { key: 'pending', label: 'Pendientes', count: stats.pendingCount },
+  { key: 'cancelled', label: 'Cancelados', count: stats.cancelledCount },
+];
+
+const change = projection.previousSamePeriod > 0 ? projection.monthToDate / projection.previousSamePeriod - 1 : null;
+const monthName = new Intl.DateTimeFormat('es-CO', { month: 'long', timeZone: 'UTC' }).format(new Date(`${today}T00:00:00Z`));
+
+function barWidth(item: RankedItem, items: RankedItem[]): string {
+  const max = Math.max(...items.map((entry) => entry.revenue), 1);
+  return `${Math.max(2, (item.revenue / max) * 100)}%`;
+}
+---
+
+<AdminLayout title="Estadísticas">
+  <div class="ad-head">
+    <div>
+      <h1>Estadísticas</h1>
+      <p class="hint">Las ventas cuentan solo los pedidos confirmados, según la fecha en que el cliente hizo el pedido.</p>
+    </div>
+    <div class="ad-head-actions">
+      <a href={`/api/admin/orders/export?estado=all&desde=${from}&hasta=${to}`} class="btn btn-ghost btn-small" download>Exportar este rango</a>
+    </div>
+  </div>
+
+  <form class="ad-card range" method="get">
+    <div class="ad-filters">
+      <label class="field">Desde<input type="date" name="desde" value={from} max={today} /></label>
+      <label class="field">Hasta<input type="date" name="hasta" value={to} max={today} /></label>
+      <div class="ad-filter-actions"><button type="submit" class="btn btn-small">Ver</button></div>
+    </div>
+    <div class="ad-chips" aria-label="Rangos rápidos">
+      {
+        quickRanges.map((quick) => (
+          <a href={`/admin/estadisticas?desde=${quick.from}&hasta=${quick.to}`} class:list={{ active: quick.from === from && quick.to === to }}>
+            {quick.label}
+          </a>
+        ))
+      }
+    </div>
+  </form>
+
+  <ul class="ad-kpis">
+    <li class="ad-kpi accent"><span>Ventas confirmadas</span><strong>{formatPrice(stats.revenue)}</strong><small>{stats.confirmedCount} pedidos</small></li>
+    <li class="ad-kpi"><span>Valor promedio por pedido</span><strong>{formatPrice(stats.averageTicket)}</strong><small>{stats.unitsSold} unidades vendidas</small></li>
+    <li class="ad-kpi"><span>Pedidos que se confirman</span><strong>{percent(stats.confirmationRate)}</strong><small>de {stats.totalCount} pedidos recibidos</small></li>
+    <li class="ad-kpi"><span>Pendientes por atender</span><strong>{stats.pendingCount}</strong><small>{formatPrice(stats.pendingValue)} en juego</small></li>
+  </ul>
+
+  <div class="ad-grid wide-left">
+    <section class="ad-card">
+      <h2>Ventas por {stats.seriesUnit === 'week' ? 'semana' : 'día'}</h2>
+      <p class="hint">Pasa el cursor sobre una barra para ver el detalle.</p>
+      {
+        maxRevenue === 0 ? (
+          <p class="ad-empty">Aún no hay ventas confirmadas en este rango.</p>
+        ) : (
+          <div class="chart">
+            <div class="grid-lines" aria-hidden="true">
+              {gridValues.map((value) => (
+                <span>{compact(value)}</span>
+              ))}
+            </div>
+            <ol class="columns" style={`--count:${stats.series.length}`}>
+              {stats.series.map((point, index) => (
+                <li tabindex="0" aria-label={`${point.label}: ${formatPrice(point.revenue)}, ${point.orders} ${point.orders === 1 ? 'pedido' : 'pedidos'}`}>
+                  <span class="column" style={`height:${(point.revenue / maxRevenue) * 100}%`} />
+                  <span class="tip" role="tooltip">
+                    <strong>{point.label}</strong>
+                    {formatPrice(point.revenue)} · {point.orders} {point.orders === 1 ? 'pedido' : 'pedidos'}
+                  </span>
+                  <span class:list={['x-label', { minor: (index / labelEvery) % 2 === 1 }]} aria-hidden="true">
+                    {index % labelEvery === 0 ? point.label : ''}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )
+      }
+      <details class="table-view">
+        <summary>Ver como tabla</summary>
+        <table>
+          <thead><tr><th scope="col">{stats.seriesUnit === 'week' ? 'Semana' : 'Día'}</th><th scope="col">Pedidos</th><th scope="col">Ventas</th></tr></thead>
+          <tbody>
+            {stats.series.map((point) => (
+              <tr><td>{point.label}</td><td>{point.orders}</td><td>{formatPrice(point.revenue)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </section>
+
+    <section class="ad-card projection">
+      <h2>Estimación de {monthName}</h2>
+      <p class="hint">Si el mes sigue al ritmo de los primeros {projection.daysElapsed} de {projection.daysInMonth} días.</p>
+      <strong class="big">{formatPrice(projection.projected)}</strong>
+      <div class="progress" role="img" aria-label={`Llevas ${formatPrice(projection.monthToDate)} de ${formatPrice(projection.projected)} estimados`}>
+        <span style={`width:${projection.projected > 0 ? Math.min(100, (projection.monthToDate / projection.projected) * 100) : 0}%`} />
+      </div>
+      <dl>
+        <div><dt>Vendido en lo que va del mes</dt><dd>{formatPrice(projection.monthToDate)}</dd></div>
+        <div><dt>Mismos días del mes pasado</dt><dd>{formatPrice(projection.previousSamePeriod)}</dd></div>
+        <div><dt>Mes pasado completo</dt><dd>{formatPrice(projection.previousMonthTotal)}</dd></div>
+      </dl>
+      {
+        change !== null && (
+          <p class:list={['trend', change >= 0 ? 'up' : 'down']}>
+            {change >= 0 ? '▲' : '▼'} {percent(Math.abs(change))} {change >= 0 ? 'más' : 'menos'} que los mismos días del mes pasado
+          </p>
+        )
+      }
+    </section>
+  </div>
+
+  <div class="ad-grid two">
+    <section class="ad-card">
+      <h2>Productos más vendidos</h2>
+      <p class="hint">Por ventas en el rango, con las unidades vendidas.</p>
+      {stats.topProducts.length === 0 && <p class="ad-empty">Sin ventas en este rango.</p>}
+      <ol class="ranking">
+        {
+          stats.topProducts.map((item) => (
+            <li>
+              <span class="rank-label">{item.label}</span>
+              <span class="rank-bar"><span style={`width:${barWidth(item, stats.topProducts)}`} /></span>
+              <span class="rank-value">{compact(item.revenue)} <small>· {item.units} und.</small></span>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section class="ad-card">
+      <h2>Ventas por ciudad</h2>
+      <p class="hint">Por ventas en el rango, con el número de pedidos.</p>
+      {stats.topCities.length === 0 && <p class="ad-empty">Sin ventas en este rango.</p>}
+      <ol class="ranking">
+        {
+          stats.topCities.map((item) => (
+            <li>
+              <span class="rank-label">{item.label}</span>
+              <span class="rank-bar"><span style={`width:${barWidth(item, stats.topCities)}`} /></span>
+              <span class="rank-value">{compact(item.revenue)} <small>· {item.units} ped.</small></span>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+  </div>
+
+  <section class="ad-card status">
+    <h2>Estado de los pedidos recibidos</h2>
+    {
+      stats.totalCount === 0 ? (
+        <p class="ad-empty">No llegaron pedidos en este rango.</p>
+      ) : (
+        <>
+          <div class="stack" role="img" aria-label={statusParts.map((part) => `${part.label}: ${part.count}`).join(', ')}>
+            {statusParts
+              .filter((part) => part.count > 0)
+              .map((part) => (
+                <span class:list={['ad-swatch', part.key]} style={`flex-grow:${part.count}`} title={`${part.label}: ${part.count}`} />
+              ))}
+          </div>
+          <ul class="legend">
+            {statusParts.map((part) => (
+              <li>
+                <span class:list={['ad-swatch', 'dot', part.key]} aria-hidden="true" />
+                {part.label} <strong>{part.count}</strong> <span class="hint">({percent(part.count / stats.totalCount)})</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+  </section>
+</AdminLayout>
+
+<style>
+  .range {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .ad-grid {
+    margin-bottom: 16px;
+  }
+
+  .chart {
+    position: relative;
+    height: 240px;
+    margin: 16px 0 8px;
+    padding-left: 56px;
+  }
+
+  .grid-lines {
+    position: absolute;
+    inset: 0 0 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .grid-lines span {
+    border-top: 1px solid var(--line);
+    font-size: 0.7rem;
+    color: var(--muted);
+    line-height: 0;
+  }
+
+  .columns {
+    position: relative;
+    height: 100%;
+    margin: 0;
+    padding: 0 0 28px;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(var(--count), 1fr);
+    gap: 2px;
+    align-items: end;
+  }
+
+  .columns li {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    outline: none;
+  }
+
+  .column {
+    width: 100%;
+    max-width: 24px;
+    min-height: 1px;
+    border-radius: 4px 4px 0 0;
+    background: var(--navy);
+  }
+
+  .columns li:hover .column,
+  .columns li:focus-visible .column {
+    background: var(--teal);
+  }
+
+  .x-label {
+    position: absolute;
+    bottom: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.68rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* En celular solo cabe la mitad de las fechas */
+  @media (max-width: 640px) {
+    .x-label.minor {
+      display: none;
+    }
+  }
+
+  .tip {
+    position: absolute;
+    bottom: calc(100% - 20px);
+    left: 50%;
+    z-index: 2;
+    display: none;
+    transform: translate(-50%, -100%);
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .tip strong {
+    display: block;
+  }
+
+  .columns li:hover .tip,
+  .columns li:focus-visible .tip {
+    display: block;
+  }
+
+  .table-view {
+    margin-top: 12px;
+    font-size: 0.85rem;
+  }
+
+  .table-view summary {
+    cursor: pointer;
+    color: var(--muted);
+  }
+
+  .table-view table {
+    width: 100%;
+    margin-top: 8px;
+    border-collapse: collapse;
+  }
+
+  .table-view th,
+  .table-view td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+
+  .projection {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+  }
+
+  .big {
+    font-size: 2rem;
+    line-height: 1.1;
+    color: var(--navy);
+  }
+
+  .progress {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .progress span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--teal);
+  }
+
+  dl {
+    margin: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 0.88rem;
+  }
+
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .trend {
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .trend.up {
+    color: var(--ok);
+  }
+
+  .trend.down {
+    color: var(--danger);
+  }
+
+  .ranking {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 10px;
+  }
+
+  .ranking li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    font-size: 0.88rem;
+  }
+
+  .rank-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rank-value {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .rank-value small {
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .rank-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--bg);
+  }
+
+  .rank-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 0 4px 4px 0;
+    background: var(--navy);
+  }
+
+  .stack {
+    display: flex;
+    gap: 2px;
+    height: 18px;
+    margin: 14px 0 12px;
+  }
+
+  .stack span:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+
+  .stack span:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+
+  .stack span:only-child {
+    border-radius: 4px;
+  }
+
+  .legend {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    font-size: 0.88rem;
+  }
+
+  .legend li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+</style>

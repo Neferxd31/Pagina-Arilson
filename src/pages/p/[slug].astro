@@ -1,7 +1,7 @@
 ---
 import { getDb } from '../../lib/server/supabase';
 import Layout from '../../layouts/Layout.astro';
-import { getProductBySlug, listCategories } from '../../lib/db';
+import { getProductBySlug, listCategories, listProductsByIds } from '../../lib/db';
 import { formatPrice, jsonForScript } from '../../lib/format';
 import { imageUrl } from '../../lib/images';
 import { productJsonLd } from '../../lib/seo';
@@ -10,7 +10,10 @@ import { videoEmbedUrl } from '../../lib/video';
 const product = await getProductBySlug(getDb(), Astro.params.slug ?? '');
 if (!product) return Astro.rewrite('/404');
 
-const categories = await listCategories(getDb());
+const [categories, comboProducts] = await Promise.all([listCategories(getDb()), listProductsByIds(getDb(), product.comboItems)]);
+// Lo que costarían por separado los productos del combo, para mostrar el ahorro
+const separatePrice = comboProducts.reduce((sum, item) => sum + item.price, 0);
+const comboSaving = separatePrice - product.price;
 const categoryName = categories.find((category) => category.slug === product.category)?.name ?? 'Productos';
 const images = product.images.length > 0 ? product.images : [''];
 const embedUrl = product.videoUrl ? videoEmbedUrl(product.videoUrl) : null;
@@ -105,6 +108,30 @@ const clientData = {
                   ))}
                 </tbody>
               </table>
+            </section>
+          )
+        }
+
+        {
+          comboProducts.length > 0 && (
+            <section class="combo" aria-labelledby="combo-title">
+              <h2 id="combo-title">Este combo incluye</h2>
+              <ul>
+                {comboProducts.map((item) => (
+                  <li>
+                    <a href={`/p/${item.slug}`}>
+                      <img src={imageUrl(item.images[0] ?? '')} alt="" width="56" height="56" loading="lazy" />
+                      <span>{item.title}</span>
+                      <span class="combo-price">{formatPrice(item.price)}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              {comboSaving > 0 && (
+                <p class="combo-saving">
+                  Por separado: <s>{formatPrice(separatePrice)}</s> · <strong>Ahorras {formatPrice(comboSaving)}</strong>
+                </p>
+              )}
             </section>
           )
         }
@@ -485,5 +512,57 @@ const clientData = {
     height: 600px;
     border: 0;
     border-radius: var(--radius);
+  }
+
+  .combo {
+    padding: 16px;
+    border-radius: var(--radius);
+    background: var(--mint);
+  }
+
+  .combo h2 {
+    margin-top: 0;
+  }
+
+  .combo ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+  }
+
+  .combo a {
+    display: grid;
+    grid-template-columns: 56px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--surface);
+    text-decoration: none;
+    font-size: 0.92rem;
+  }
+
+  .combo a:hover {
+    box-shadow: var(--shadow);
+  }
+
+  .combo img {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 8px;
+  }
+
+  .combo-price {
+    font-weight: 600;
+    white-space: nowrap;
+    padding-right: 8px;
+  }
+
+  .combo-saving {
+    margin: 12px 0 0;
+    font-size: 0.92rem;
   }
 </style>

@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { contentImageKeys, mergeContent, type SectionKey, type SectionValues, type SiteContent } from './content';
 import { PAGE_SIZE, type CatalogFilters } from './catalog';
 import { slugify, uniqueSlug } from './format';
+import { looseLikePattern, orderDateRange, orderIdFromSearch, type OrderFilters } from './order-filters';
 import type { OrderLine, OrderStatus, VariantForOrder } from './orders';
 import type { PriceTier } from './pricing';
 import type { ProductInput } from './product-input';
@@ -35,6 +37,7 @@ export interface Product {
   isActive: boolean;
   isFeatured: boolean;
   isNew: boolean;
+  comboItems: number[];
   variants: Variant[];
 }
 
@@ -89,6 +92,7 @@ interface ProductRow {
   is_active: boolean;
   is_featured: boolean;
   is_new: boolean;
+  combo_items: number[];
   updated_at: string;
   variants: VariantRow[];
 }
@@ -137,6 +141,7 @@ function toProduct(row: ProductRow): Product {
     isActive: row.is_active,
     isFeatured: row.is_featured,
     isNew: row.is_new,
+    comboItems: row.combo_items ?? [],
     variants: [...(row.variants ?? [])].sort((a, b) => a.position - b.position || a.id - b.id).map(toVariant),
   };
 }
@@ -277,6 +282,7 @@ function productPayload(input: ProductInput, slug?: string) {
     is_active: input.isActive,
     is_featured: input.isFeatured,
     is_new: input.isNew,
+    combo_items: input.comboItems,
   };
 }
 
@@ -302,6 +308,24 @@ export async function createProduct(db: Db, input: ProductInput): Promise<number
 
 export async function updateProduct(db: Db, id: number, input: ProductInput): Promise<void> {
   check(await db.rpc('save_product', { p_id: id, p_product: productPayload(input), p_variants: variantsPayload(input) }));
+}
+
+// Lista liviana para elegir los productos de un combo en el admin
+export async function listProductOptions(db: Db): Promise<{ id: number; title: string; price: number; isActive: boolean }[]> {
+  const rows = check(await db.from('products').select('id, title, price, is_active').order('title')) as {
+    id: number;
+    title: string;
+    price: number;
+    is_active: boolean;
+  }[];
+  return rows.map((row) => ({ id: row.id, title: row.title, price: row.price, isActive: row.is_active }));
+}
+
+export async function listProductsByIds(db: Db, ids: number[]): Promise<Product[]> {
+  if (ids.length === 0) return [];
+  const rows = check(await db.from('products').select(PRODUCT_WITH_VARIANTS).in('id', ids).eq('is_active', true)) as ProductRow[];
+  const byId = new Map(rows.map((row) => [row.id, toProduct(row)]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
 export async function deleteProduct(db: Db, id: number): Promise<void> {
@@ -355,11 +379,53 @@ export async function createOrder(
   return row.id;
 }
 
-export async function listOrders(db: Db, status?: OrderStatus): Promise<Order[]> {
-  let query = db.from('orders').select('*');
-  if (status) query = query.eq('status', status);
-  const rows = check(await query.order('id', { ascending: false }).limit(200)) as OrderRow[];
-  return rows.map(toOrder);
+function filteredOrders(db: Db, filters: Omit<OrderFilters, 'page'>, count?: 'exact') {
+  let query = db.from('orders').select('*', count ? { count } : undefined);
+  if (filters.status !== 'all') query = query.eq('status', filters.status);
+
+  const { startIso, endIso } = orderDateRange(filters);
+  if (startIso) query = query.gte('created_at', startIso);
+  if (endIso) query = query.lt('created_at', endIso);
+  if (filters.city) query = query.ilike('city', looseLikePattern(filters.city));
+
+  if (filters.search) {
+    const id = orderIdFromSearch(filters.search);
+    query = id === null ? query.ilike('customer_name', looseLikePattern(filters.search)) : query.eq('id', id);
+  }
+  return query;
+}
+
+export async function listOrdersPage(db: Db, filters: OrderFilters, pageSize: number): Promise<{ orders: Order[]; total: number }> {
+  const offset = (filters.page - 1) * pageSize;
+  const { data, error, count } = await filteredOrders(db, filters, 'exact')
+    .order('id', { ascending: false })
+    .range(offset, offset + pageSize - 1);
+  if (error) throw new Error(`Supabase: ${error.message}`);
+  return { orders: (data as OrderRow[]).map(toOrder), total: count ?? 0 };
+}
+
+// Supabase entrega máximo 1000 filas por consulta; para exportar y estadísticas se piden por tandas
+const ORDER_BATCH = 1000;
+export const MAX_ORDERS_IN_REPORT = 20_000;
+
+export async function listAllOrders(db: Db, filters: Omit<OrderFilters, 'page'>): Promise<Order[]> {
+  const orders: Order[] = [];
+  for (let offset = 0; offset < MAX_ORDERS_IN_REPORT; offset += ORDER_BATCH) {
+    const rows = check(
+      await filteredOrders(db, filters)
+        .order('id', { ascending: true })
+        .range(offset, offset + ORDER_BATCH - 1),
+    ) as OrderRow[];
+    orders.push(...rows.map(toOrder));
+    if (rows.length < ORDER_BATCH) break;
+  }
+  return orders;
+}
+
+export async function countPendingOrders(db: Db): Promise<number> {
+  const { count, error } = await db.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'pending');
+  if (error) throw new Error(`Supabase: ${error.message}`);
+  return count ?? 0;
 }
 
 export async function getOrder(db: Db, id: number): Promise<Order | null> {
@@ -467,14 +533,26 @@ export async function listLowStock(db: Db, threshold: number): Promise<LowStockI
 }
 
 export async function listUsedImageKeys(db: Db): Promise<Set<string>> {
-  const [products, variants] = await Promise.all([
+  const [products, variants, content] = await Promise.all([
     db.from('products').select('images'),
     db.from('variants').select('image_key').neq('image_key', ''),
+    getSiteContent(db),
   ]);
   const keys = new Set<string>();
   for (const row of check(products) as { images: string[] }[]) for (const key of row.images) keys.add(key);
   for (const row of check(variants) as { image_key: string }[]) keys.add(row.image_key);
+  // Las imágenes de los banners viven en el mismo bucket; la limpieza no debe borrarlas
+  for (const key of contentImageKeys(content)) keys.add(key);
   return keys;
+}
+
+export async function getSiteContent(db: Db): Promise<SiteContent> {
+  const rows = check(await db.from('site_settings').select('key, value')) as { key: string; value: unknown }[];
+  return mergeContent(rows);
+}
+
+export async function saveSiteSection(db: Db, key: SectionKey, value: SectionValues): Promise<void> {
+  check(await db.from('site_settings').upsert({ key, value, updated_at: new Date().toISOString() }));
 }
 
 export async function listSitemapProducts(db: Db): Promise<{ slug: string; updatedAt: string }[]> {

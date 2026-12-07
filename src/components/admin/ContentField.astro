@@ -1,0 +1,51 @@
+---
+import type { FieldDef } from '../../lib/content';
+import { imageUrl } from '../../lib/images';
+
+interface Props {
+  field: FieldDef;
+  value: string | boolean;
+}
+
+const { field, value } = Astro.props;
+const text = typeof value === 'string' ? value : '';
+const inputTypes: Record<string, string> = { text: 'text', url: 'text', phone: 'tel', email: 'email', date: 'date' };
+const max = field.max;
+---
+
+{
+  field.kind === 'toggle' ? (
+    <label class="toggle">
+      <input type="checkbox" data-field={field.key} checked={value === true} /> {field.label}
+    </label>
+  ) : field.kind === 'image' ? (
+    <div class="field image-field">
+      {field.label}
+      <div class="image-row">
+        <img src={text ? imageUrl(text) : undefined} alt="" width="96" height="64" hidden={!text} data-preview />
+        <input type="hidden" data-field={field.key} value={text} />
+        <label class="btn btn-ghost btn-small">
+          Subir imagen
+          <input type="file" accept="image/*" class="visually-hidden" data-upload />
+        </label>
+        <button type="button" class="btn btn-ghost btn-small" data-remove-image hidden={!text}>
+          Quitar
+        </button>
+      </div>
+      <span class="hint" data-upload-status role="status" />
+    </div>
+  ) : (
+    <label class:list={['field', { wide: field.kind === 'textarea' || field.kind === 'richtext' }]}>
+      <span>
+        {field.label}
+        {field.required && <span class="required" aria-hidden="true">*</span>}
+      </span>
+      {field.kind === 'textarea' || field.kind === 'richtext' ? (
+        <textarea data-field={field.key} rows={field.kind === 'richtext' ? 18 : 3} maxlength={max} class:list={{ mono: field.kind === 'richtext' }} placeholder={field.placeholder}>{text}</textarea>
+      ) : (
+        <input type={inputTypes[field.kind]} data-field={field.key} value={text} maxlength={max} placeholder={field.placeholder} inputmode={field.kind === 'phone' ? 'numeric' : undefined} />
+      )}
+      {field.hint && <span class="hint">{field.hint}</span>}
+    </label>
+  )
+}

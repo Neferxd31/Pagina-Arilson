@@ -1,5 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { loadSiteContent } from '../lib/server/site-content';
+
+const { about } = await loadSiteContent(Astro.locals);
+// Una línea en blanco en el admin separa los párrafos de la historia
+const storyParagraphs = about.storyText
+  .split(/\n\s*\n/)
+  .map((paragraph) => paragraph.trim())
+  .filter(Boolean);
 
 // Stroke icons (24x24 viewBox) drawn inline so they take the color of the text
 const ICONS = {
@@ -36,24 +44,6 @@ const steps: { icon: IconName; title: string; text: string }[] = [
   { icon: 'smile', title: 'Acompañamos', text: 'Después de comprar seguimos contigo. ¿Cómo te fue?' },
 ];
 
-// Textos de relleno: reemplazar por testimonios reales de clientes antes de publicar
-const testimonials = [
-  {
-    name: 'Lorem Ipsum',
-    detail: 'Cliente · Cúcuta',
-    text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.',
-  },
-  {
-    name: 'Dolor Sit',
-    detail: 'Comerciante · Villa del Rosario',
-    text: 'Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.',
-  },
-  {
-    name: 'Amet Consectetur',
-    detail: 'Cliente · Bogotá',
-    text: 'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.',
-  },
-];
 ---
 
 <Layout title="Nosotros" description="Conoce EsencialesCol: tecnología útil, accesible y cercana desde Cúcuta.">
@@ -61,18 +51,15 @@ const testimonials = [
     <div class="container about-hero-inner">
       <div>
         <p class="eyebrow">Nosotros</p>
-        <h1>Ayudamos a comprar con confianza</h1>
-        <p class="section-lead">
-          EsencialesCol nace en Cúcuta para que comprar tecnología no se sienta como una apuesta. Más que vender productos, reducimos la
-          fricción en cada decisión.
-        </p>
+        <h1>{about.heroTitle}</h1>
+        {about.heroLead && <p class="section-lead">{about.heroLead}</p>}
       </div>
 
       <ul class="bento" aria-label="EsencialesCol en datos">
         <li class="tile tile-clients">
           <span class="tile-icon"><svg viewBox="0 0 24 24" set:html={ICONS.users} /></span>
-          <strong class="tile-number">35</strong>
-          <span class="tile-label">clientes fidelizados</span>
+          <strong class="tile-number">{about.clientsCount}</strong>
+          <span class="tile-label">{about.clientsLabel}</span>
         </li>
         <li class="tile tile-warranty">
           <span class="tile-icon"><svg viewBox="0 0 24 24" set:html={ICONS.shield} /></span>
@@ -99,22 +86,14 @@ const testimonials = [
   <section class="container section story">
     <div>
       <p class="eyebrow">Nuestra historia</p>
-      <h2>Encontramos una oportunidad en la desconfianza</h2>
-      <p>
-        EsencialesCol es un proyecto creado por el empresario Arilson Contreras. Nace del análisis de un mercado donde hay mucha oferta
-        pero poca información confiable: se vende por vender, solo porque es tendencia, y si el producto sale malo no siempre hay
-        garantía.
-      </p>
-      <p>
-        Nosotros elegimos otro camino: seleccionar lo que sí resuelve, explicarlo claro y acompañarte después de la compra. Convertir
-        la incertidumbre en confianza.
-      </p>
+      <h2>{about.storyTitle}</h2>
+      {storyParagraphs.map((paragraph) => <p>{paragraph}</p>)}
     </div>
 
     <figure class="story-quote">
       <span class="quote-mark" aria-hidden="true">“</span>
-      <blockquote>La oportunidad: convertir incertidumbre en confianza.</blockquote>
-      <figcaption>Arilson Contreras · Creador de EsencialesCol</figcaption>
+      <blockquote>{about.quote}</blockquote>
+      {about.quoteAuthor && <figcaption>{about.quoteAuthor}</figcaption>}
     </figure>
   </section>
 
@@ -165,16 +144,17 @@ const testimonials = [
     </div>
   </section>
 
+  {about.testimonials.length > 0 && (
   <section id="testimonios" class="container section">
     <div class="section-head">
       <div>
         <p class="eyebrow">Testimonios</p>
-        <h2>Lo que dicen quienes ya compraron</h2>
+        <h2>{about.testimonialsTitle}</h2>
       </div>
     </div>
     <div class="testimonials">
       {
-        testimonials.map((testimonial) => (
+        about.testimonials.map((testimonial) => (
           <figure class="testimonial">
             <div class="stars" aria-label="5 de 5 estrellas">
               ★★★★★
@@ -183,7 +163,9 @@ const testimonials = [
             <figcaption>
               <span class="avatar" aria-hidden="true">
                 {testimonial.name
-                  .split(' ')
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
                   .map((word) => word[0])
                   .join('')}
               </span>
@@ -197,10 +179,11 @@ const testimonials = [
       }
     </div>
   </section>
+  )}
 
   <section class="container section">
     <div class="cta">
-      <h2>¿Listo para comprar con confianza?</h2>
+      <h2>{about.ctaTitle}</h2>
       <div class="cta-actions">
         <a href="/productos" class="btn">Ver productos</a>
         <a href="/contacto" class="btn btn-ghost">Hablemos</a>

@@ -4,9 +4,11 @@ import Layout from './Layout.astro';
 interface Props {
   title: string;
   description: string;
+  // Mientras el texto tenga algún "[Pendiente" se avisa que es un borrador
+  isDraft: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, isDraft } = Astro.props;
 ---
 
 <Layout title={title} description={description}>
@@ -19,8 +21,7 @@ const { title, description } = Astro.props;
   </section>
 
   <article class="container legal">
-    {/* Borrador: quitar este aviso cuando un abogado o Arilson revise y complete el texto */}
-    <p class="draft">Borrador pendiente de revisión legal. Los campos marcados como [Pendiente] deben completarse antes de publicar.</p>
+    {isDraft && <p class="draft">Borrador pendiente de revisión legal. Los campos marcados como [Pendiente] deben completarse antes de publicar.</p>}
     <slot />
   </article>
 </Layout>

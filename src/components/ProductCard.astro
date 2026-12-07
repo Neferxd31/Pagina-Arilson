@@ -24,7 +24,8 @@ const colors = product.variants.filter((variant) => variant.colorHex);
     />
     {totalStock === 0 && <span class="badge badge-out">Agotado</span>}
     {totalStock > 0 && product.compareAtPrice && <span class="badge">Oferta</span>}
-    {totalStock > 0 && !product.compareAtPrice && product.isNew && <span class="badge badge-new">Nuevo</span>}
+    {totalStock > 0 && !product.compareAtPrice && product.comboItems.length > 0 && <span class="badge badge-combo">Combo</span>}
+    {totalStock > 0 && !product.compareAtPrice && product.comboItems.length === 0 && product.isNew && <span class="badge badge-new">Nuevo</span>}
   </div>
   <div class="card-body">
     <h3>{product.title}</h3>
@@ -110,6 +111,10 @@ const colors = product.variants.filter((variant) => variant.colorHex);
 
   .badge-new {
     background: var(--mint-strong);
+  }
+
+  .badge-combo {
+    background: var(--teal);
   }
 
   .badge-out {

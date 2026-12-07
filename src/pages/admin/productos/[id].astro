@@ -1,8 +1,8 @@
 ---
 import { getDb } from '../../../lib/server/supabase';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { getProductById, listCategories, type Product } from '../../../lib/db';
-import { jsonForScript } from '../../../lib/format';
+import { getProductById, listCategories, listProductOptions, type Product } from '../../../lib/db';
+import { formatPrice, jsonForScript } from '../../../lib/format';
 import { formatPriceTiersText } from '../../../lib/pricing';
 
 const isNew = Astro.params.id === 'nuevo';
@@ -13,7 +13,12 @@ if (!isNew) {
   if (!product) return Astro.redirect('/admin/productos');
 }
 
-const categories = await listCategories(getDb());
+const [categories, allProducts] = await Promise.all([listCategories(getDb()), listProductOptions(getDb())]);
+const comboItems = new Set(product?.comboItems ?? []);
+// Los productos ya elegidos van primero para verlos sin buscar
+const comboOptions = allProducts
+  .filter((option) => option.id !== product?.id)
+  .sort((a, b) => Number(comboItems.has(b.id)) - Number(comboItems.has(a.id)));
 
 const initialData = {
   id: product?.id ?? null,
@@ -81,6 +86,30 @@ const initialData = {
     </section>
 
     <section class="card">
+      <h2>Combo</h2>
+      <label class="toggles"><input type="checkbox" name="isCombo" id="is-combo" checked={comboItems.size > 0} /> Este producto es un combo</label>
+      <div id="combo-panel" class="combo" hidden={comboItems.size === 0}>
+        <p class="hint">
+          Elige los productos que incluye: se muestran enlazados en la página del combo. El combo tiene su propio precio y su propio stock
+          (en "Colores y stock"); venderlo no descuenta el stock de los productos sueltos.
+        </p>
+        <input type="search" id="combo-search" placeholder="Buscar producto…" aria-label="Buscar producto para el combo" />
+        <div class="combo-list">
+          {
+            comboOptions.map((option) => (
+              <label data-title={option.title.toLowerCase()}>
+                <input type="checkbox" name="comboItems" value={option.id} data-price={option.price} checked={comboItems.has(option.id)} />
+                <span>{option.title}{!option.isActive && <em class="hint"> (oculto)</em>}</span>
+                <span class="hint">{formatPrice(option.price)}</span>
+              </label>
+            ))
+          }
+        </div>
+        <p class="hint" id="combo-summary" role="status"></p>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Fotos</h2>
       <p class="hint">La primera foto es la principal y la que se ve al compartir el link. Se comprimen automáticamente.</p>
       <ul id="image-list" class="images"></ul>
@@ -136,6 +165,7 @@ const initialData = {
 <script>
   import { imageUrl } from '../../../lib/images';
   import { parsePriceTiersText } from '../../../lib/pricing';
+  import { uploadImage } from '../../../scripts/image-upload';
 
   interface VariantRow {
     id: number | null;
@@ -144,9 +174,6 @@ const initialData = {
     imageKey: string;
     stock: number;
   }
-
-  const MAX_IMAGE_SIDE = 1200;
-  const JPEG_QUALITY = 0.8;
 
   const initial = JSON.parse(document.getElementById('initial-data')!.textContent!) as {
     id: number | null;
@@ -223,24 +250,6 @@ const initialData = {
     renderImages();
   });
 
-  async function compressImage(file: File): Promise<Blob> {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-
-    const context = canvas.getContext('2d')!;
-    // White background so transparent PNGs don't turn black as JPEG
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-    return new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('compress failed'))), 'image/jpeg', JPEG_QUALITY);
-    });
-  }
-
   imageInput.addEventListener('change', async () => {
     const files = [...(imageInput.files ?? [])];
     imageInput.value = '';
@@ -252,11 +261,7 @@ const initialData = {
       }
       uploadStatus.textContent = `Subiendo foto ${index + 1} de ${files.length}…`;
       try {
-        const blob = await compressImage(file);
-        const response = await fetch('/api/admin/upload', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
-        const result = (await response.json()) as { key?: string; error?: string };
-        if (!response.ok || !result.key) throw new Error(result.error ?? 'upload failed');
-        images.push(result.key);
+        images.push(await uploadImage(file));
         renderImages();
       } catch {
         uploadStatus.textContent = `No se pudo subir "${file.name}". Prueba con otra foto (JPG o PNG).`;
@@ -328,6 +333,7 @@ const initialData = {
       isActive: formData.get('isActive') === 'on',
       isFeatured: formData.get('isFeatured') === 'on',
       isNew: formData.get('isNew') === 'on',
+      comboItems: formData.get('isCombo') === 'on' ? formData.getAll('comboItems').map(Number) : [],
       images,
       variants: collectVariants(),
     };
@@ -359,6 +365,39 @@ const initialData = {
     else showErrors(['No se pudo eliminar el producto.']);
   });
 
+  const comboToggle = document.getElementById('is-combo') as HTMLInputElement;
+  const comboPanel = document.getElementById('combo-panel')!;
+  const comboSummary = document.getElementById('combo-summary')!;
+  const priceFormat = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+
+  // Muestra cuánto costarían los productos por separado para que el precio del combo tenga sentido
+  function updateComboSummary() {
+    const selected = [...comboPanel.querySelectorAll<HTMLInputElement>('input[name="comboItems"]:checked')];
+    const separate = selected.reduce((sum, input) => sum + Number(input.dataset.price), 0);
+    const comboPrice = Number(new FormData(form).get('price'));
+    if (selected.length === 0) {
+      comboSummary.textContent = 'Aún no eliges productos.';
+      return;
+    }
+    const saving = separate - comboPrice;
+    comboSummary.textContent =
+      `${selected.length} productos · por separado ${priceFormat.format(separate)}` +
+      (comboPrice > 0 && saving > 0 ? ` · el cliente ahorra ${priceFormat.format(saving)}` : '');
+  }
+
+  comboToggle.addEventListener('change', () => {
+    comboPanel.hidden = !comboToggle.checked;
+  });
+  comboPanel.addEventListener('change', updateComboSummary);
+  form.querySelector('[name="price"]')!.addEventListener('input', updateComboSummary);
+  document.getElementById('combo-search')!.addEventListener('input', (event) => {
+    const query = (event.target as HTMLInputElement).value.trim().toLowerCase();
+    comboPanel.querySelectorAll<HTMLElement>('label[data-title]').forEach((label) => {
+      label.hidden = query !== '' && !label.dataset.title!.includes(query);
+    });
+  });
+  updateComboSummary();
+
   initial.variants.forEach(addVariantRow);
   renderImages();
 </script>
@@ -388,6 +427,49 @@ const initialData = {
     border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--shadow);
+  }
+
+  .combo {
+    display: grid;
+    gap: 10px;
+  }
+
+  .combo[hidden] {
+    display: none;
+  }
+
+  .combo .hint {
+    margin: 0;
+  }
+
+  #combo-search {
+    padding: 10px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    font: inherit;
+  }
+
+  .combo-list {
+    display: grid;
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  .combo-list label {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .combo-list label[hidden] {
+    display: none;
   }
 
   .card h2 {

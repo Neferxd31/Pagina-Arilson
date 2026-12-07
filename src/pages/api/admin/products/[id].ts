@@ -18,6 +18,9 @@ export const PUT: APIRoute = async (context) => {
     categories.map((category) => category.slug),
   );
   if (!validation.ok) return Response.json({ errors: validation.errors }, { status: 400 });
+  if (validation.value.comboItems.includes(id)) {
+    return Response.json({ errors: ['Un combo no puede incluirse a sí mismo.'] }, { status: 400 });
+  }
 
   await updateProduct(getDb(), id, validation.value);
   await recordAdminChange(context, 'product.update', validation.value.title);

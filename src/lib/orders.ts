@@ -125,6 +125,8 @@ export function stockChanges(lines: OrderLine[], from: OrderStatus, to: OrderSta
   if (from === 'pending' && to === 'confirmed') return lines.map((line) => ({ variantId: line.variantId, delta: -line.qty }));
   if (from === 'pending' && to === 'cancelled') return [];
   if (from === 'confirmed' && to === 'cancelled') return lines.map((line) => ({ variantId: line.variantId, delta: line.qty }));
+  // Los pedidos no se borran: si un cliente cancelado vuelve a comprar, el mismo pedido se confirma de nuevo
+  if (from === 'cancelled' && to === 'confirmed') return lines.map((line) => ({ variantId: line.variantId, delta: -line.qty }));
   return null;
 }
 
